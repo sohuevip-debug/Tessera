@@ -1,0 +1,33 @@
+Tessera native SDK reference (actual repository declarations; consult source for semantics):
+pub use cadrum::{DVec3,Edge,Face,Solid};
+pub fn box_solid(length:f64,width:f64,height:f64)->Result<Solid,String>{
+pub fn cylinder(radius:f64,height:f64)->Result<Solid,String>{
+pub fn preview(shape:&Solid)->Result<PreviewMesh,String>{
+pub fn write_step(shape:&Solid,output:&mut dyn std::io::Write)->Result<(),String>{
+pub fn sphere(radius:f64)->Result<Solid,String>{
+pub fn cone(bottom:f64,top:f64,height:f64)->Result<Solid,String>{
+pub fn polygon(points:&[DVec3])->Result<Vec<Edge>,String>{
+pub fn extrude(profile:&[Edge],direction:DVec3)->Result<Solid,String>{
+pub fn revolve(profile:&[Edge],origin:DVec3,axis:DVec3,angle:f64)->Result<Solid,String>{
+pub fn fillet(solid:&Solid,radius:f64,ids:&[u64])->Result<Solid,String>{
+pub fn chamfer(solid:&Solid,distance:f64,ids:&[u64])->Result<Solid,String>{
+pub enum BooleanOp { Union, Difference, Intersection }
+pub fn boolean(a:&Solid,b:&Solid,op:BooleanOp)->Result<Vec<Solid>,String>{
+pub fn loft(sections:&[Vec<Edge>],ruled:bool)->Result<Solid,String>{
+pub fn sweep(profile:&[Edge],spine:&[Edge],frame:cadrum::Frame<'_>)->Result<Solid,String>{
+pub fn shell(solid:&Solid,thickness:f64,ids:&[u64])->Result<Solid,String>{
+pub fn translate(solid:Solid,offset:DVec3)->Result<Solid,String>{
+pub fn mirror(solid:&Solid,origin:DVec3,normal:DVec3)->Result<Solid,String>{
+pub fn write_brep(shape:&Solid,output:&mut impl std::io::Write)->Result<(),String>{
+Native model example:
+use tessera_cadrum::sdk;
+fn main()->Result<(),String>{
+    let width=60.0;
+    let solid=sdk::box_solid(width*2.0,width,12.0)?;
+    let mesh=sdk::preview(&solid)?;
+    println!("Native OCCT volume: {} mm³",mesh.volume_mm3);
+    let output=std::env::args_os().nth(1).unwrap_or_else(||"native-model.brep".into());
+    let mut brep=std::fs::File::create(output).map_err(|e|e.to_string())?;
+    sdk::write_brep(&solid,&mut brep)?;
+    Ok(())
+}

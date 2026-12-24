@@ -47,7 +47,7 @@ fn request(endpoint:&str,model:&str,history:&[Value])->Result<String,String>{
     if history.iter().any(|m|m["content"].as_str().unwrap_or("").len()>65536)||serde_json::to_vec(history).map_err(|_|"Invalid conversation")?.len()>262144||model.len()>256{return Err("Request exceeds size limit".into());}
     let key=std::env::var("TESSERA_API_KEY").map_err(|_|"Set TESSERA_API_KEY before launching Tessera")?;
     let client=reqwest::blocking::Client::builder().timeout(Duration::from_secs(120)).redirect(reqwest::redirect::Policy::none()).build().map_err(|_|"Cannot initialize HTTP client")?;
-    let mut messages=vec![json!({"role":"system","content":"You are Tessera CAD assistant. Propose Rust code using the native cadrum SDK. Never claim unexecuted code was executed."})];
+    let mut messages=vec![json!({"role":"system","content":format!("You are Tessera CAD assistant. Use the supplied SDK reference, do not invent APIs. Return Rust source in a fenced rust block when asked to build a model. Never claim unexecuted code was executed.\n{}",include_str!("agent_sdk.txt"))})];
     messages.extend_from_slice(history);
     let response=client.post(url).bearer_auth(key).json(&json!({"model":model,"messages":messages})).send().map_err(|_|"Provider request failed")?;
     if !response.status().is_success(){return Err(format!("Provider HTTP {}",response.status()));}
