@@ -1,10 +1,10 @@
 //! Explicit user-initiated remote model requests. Responses are text, never executed.
-use std::{io::Read,sync::mpsc::{self,Receiver},time::Duration};
+use std::{io::Read,sync::{mpsc::{self,Receiver},Arc,atomic::{AtomicBool,Ordering}},time::Duration};
 use serde_json::{json,Value};
 mod tools;
 const MAX_REPAIR_ATTEMPTS:usize=3;
-pub struct Assistant{repair_pending:bool,repair_attempts:usize,endpoint:String,model:String,reply:String,status:String,history:Vec<Value>,display_history:Vec<(String,String)>,proposal:Option<String>,request_source:Option<String>,request_path:Option<std::path::PathBuf>,conversation_provider:Option<(String,String)>,include_source:bool,include_diagnostics:bool,receiver:Option<Receiver<Result<String,String>>>}
-impl Default for Assistant{fn default()->Self{Self{repair_pending:false,repair_attempts:0,endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),history:Vec::new(),display_history:Vec::new(),proposal:None,request_source:None,request_path:None,conversation_provider:None,include_source:false,include_diagnostics:false,receiver:None}}}
+pub struct Assistant{repair_pending:bool,repair_attempts:usize,endpoint:String,model:String,reply:String,status:String,history:Vec<Value>,display_history:Vec<(String,String)>,proposal:Option<String>,request_source:Option<String>,request_path:Option<std::path::PathBuf>,conversation_provider:Option<(String,String)>,include_source:bool,include_diagnostics:bool,cancel:Arc<AtomicBool>,receiver:Option<Receiver<Result<String,String>>>}
+impl Default for Assistant{fn default()->Self{Self{repair_pending:false,repair_attempts:0,endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),history:Vec::new(),display_history:Vec::new(),proposal:None,request_source:None,request_path:None,conversation_provider:None,include_source:false,include_diagnostics:false,cancel:Arc::new(AtomicBool::new(false)),receiver:None}}}
 impl Assistant{
     pub fn request_repair(&mut self,draft:&mut String){
         if self.receiver.is_some()||self.repair_attempts>=MAX_REPAIR_ATTEMPTS{return;}
@@ -16,7 +16,7 @@ impl Assistant{
     pub fn show(&mut self,ui:&mut egui::Ui,draft:&mut String,source:Option<&str>,path:Option<&std::path::Path>,diagnostics:&str){
         if let Some(rx)=&self.receiver{
             match rx.try_recv(){
-                Ok(result)=>{self.receiver=None;match result{Ok(text)=>{self.history.push(json!({"role":"assistant","content":text.clone()}));self.display_history.push(("Assistant".into(),text.clone()));self.reply=text;self.status="Response received; review before using".into();},Err(e)=>{self.history.pop();self.display_history.pop();self.status=e;self.request_source=None;self.request_path=None;self.proposal=None}}},
+                Ok(result)=>{self.receiver=None;let result=if self.cancel.load(Ordering::Relaxed){Err("Request cancelled".into())}else{result};match result{Ok(text)=>{self.history.push(json!({"role":"assistant","content":text.clone()}));self.display_history.push(("Assistant".into(),text.clone()));self.reply=text;self.status="Response received; review before using".into();},Err(e)=>{self.history.pop();self.display_history.pop();self.status=e;self.request_source=None;self.request_path=None;self.proposal=None}}},
                 Err(mpsc::TryRecvError::Disconnected)=>{self.receiver=None;self.history.pop();self.display_history.pop();self.status="Request worker stopped".into();self.request_source=None;self.request_path=None;self.proposal=None;},
                 Err(mpsc::TryRecvError::Empty)=>{ui.ctx().request_repaint_after(Duration::from_millis(100));}
             }
@@ -55,9 +55,10 @@ impl Assistant{
             draft.clear();
             let messages=self.history.clone();
             let(tx,rx)=mpsc::channel();self.receiver=Some(rx);self.status="Request running".into();self.reply.clear();
-            std::thread::spawn(move||{let _=tx.send(request(&endpoint,&model,&messages));});
+            self.cancel=Arc::new(AtomicBool::new(false));let cancel=self.cancel.clone();
+            std::thread::spawn(move||{let _=tx.send(request(&endpoint,&model,&messages,&cancel));});
         }
-        if self.receiver.is_some(){ui.horizontal(|ui|{ui.spinner();ui.label("Generating response…");});}
+        if self.receiver.is_some(){ui.horizontal(|ui|{ui.spinner();let cancelled=self.cancel.load(Ordering::Relaxed);ui.label(if cancelled{"Cancelling…"}else{"Generating response…"});if ui.add_enabled(!cancelled,egui::Button::new("Cancel")).clicked(){self.cancel.store(true,Ordering::Relaxed);}});}
         ui.label(&self.status);
         if !self.reply.is_empty(){
 
@@ -71,7 +72,7 @@ impl Assistant{
         }
     }
 }
-fn request(endpoint:&str,model:&str,history:&[Value])->Result<String,String>{
+fn request(endpoint:&str,model:&str,history:&[Value],cancel:&AtomicBool)->Result<String,String>{
     let url=reqwest::Url::parse(endpoint).map_err(|_|"Invalid provider URL")?;
     if url.scheme()!="https"||url.host_str().is_none()||!url.username().is_empty()||url.password().is_some(){return Err("Provider must use HTTPS without embedded credentials".into());}
     if history.iter().any(|m|m["content"].as_str().unwrap_or("").len()>65536)||serde_json::to_vec(history).map_err(|_|"Invalid conversation")?.len()>262144||model.len()>256{return Err("Request exceeds size limit".into());}
@@ -80,16 +81,19 @@ fn request(endpoint:&str,model:&str,history:&[Value])->Result<String,String>{
     let mut messages=vec![json!({"role":"system","content":format!("You are Tessera CAD assistant. Use the supplied SDK reference, do not invent APIs. Return Rust source in a fenced rust block when asked to build a model. Never claim unexecuted code was executed.\n{}",include_str!("agent_sdk.txt"))})];
     messages.extend_from_slice(history);
     for _ in 0..4 {
+    if cancel.load(Ordering::Relaxed){return Err("Request cancelled".into());}
     let response=client.post(url.clone()).bearer_auth(&key).json(&json!({"model":model,"messages":messages,"tools":tools::definitions()})).send().map_err(|_|"Provider request failed")?;
     if !response.status().is_success(){return Err(format!("Provider HTTP {}",response.status()));}
     let mut bytes=Vec::new();response.take(2_097_153).read_to_end(&mut bytes).map_err(|_|"Cannot read provider response")?;
     if bytes.len()>2_097_152{return Err("Provider response exceeds 2 MiB".into());}
+    if cancel.load(Ordering::Relaxed){return Err("Request cancelled".into());}
     let value:Value=serde_json::from_slice(&bytes).map_err(|_|"Invalid provider response")?;
     let message=&value["choices"][0]["message"];
     if let Some(calls)=message["tool_calls"].as_array().filter(|v|!v.is_empty()){
         if calls.len()>8{return Err("Too many tool calls".into());}
         messages.push(message.clone());
         for call in calls{
+            if cancel.load(Ordering::Relaxed){return Err("Request cancelled".into());}
             let id=call["id"].as_str().ok_or("Missing tool call ID")?;
             let result=tools::dispatch(&call["function"]);
             messages.push(json!({"role":"tool","tool_call_id":id,"content":result}));
