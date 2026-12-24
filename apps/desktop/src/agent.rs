@@ -55,7 +55,7 @@ impl Assistant{
             if ui.button("Copy response").clicked(){ui.ctx().copy_text(self.reply.clone());}
             if let Some(code)=rust_block(&self.reply){
                 let unchanged=source.is_some()&&path.is_some()&&path==self.request_path.as_deref()&&source==self.request_source.as_deref();
-                ui.collapsing("Review proposed Rust source",|ui|{if let Some(p)=&self.request_path{ui.label(p.display().to_string());}egui::ScrollArea::vertical().id_salt("ai-proposal-preview").max_height(240.).show(ui,|ui|{ui.monospace(&code);});});
+                ui.collapsing("Review proposed Rust source",|ui|{if let Some(p)=&self.request_path{ui.label(p.display().to_string());}egui::ScrollArea::vertical().id_salt("ai-proposal-preview").max_height(240.).show(ui,|ui|{for (kind,line) in review_diff(self.request_source.as_deref().unwrap_or(""),&code){let color=match kind{'-' => egui::Color32::from_rgb(210,90,90), '+' => egui::Color32::from_rgb(60,160,100), _=>ui.visuals().text_color()};ui.colored_label(color,egui::RichText::new(format!("{kind} {line}")).monospace());}});});
                 if ui.add_enabled(unchanged&&self.receiver.is_none(),egui::Button::new("Stage Rust code in active editor")).clicked(){self.proposal=Some(code);}
                 if !unchanged{ui.label("Active source changed since request. Send a new request before staging.");}
             }
@@ -102,3 +102,19 @@ fn rust_block(text:&str)->Option<String>{
     }result
 }
 #[cfg(test)]mod proposal_tests{use super::*;#[test]fn extracts(){assert_eq!(rust_block("text\n```rust\nfn main() {}\n```").as_deref(),Some("fn main() {}\n"));}#[test]fn rejects_unclosed(){assert!(rust_block("```rust\nfn main(){}").is_none());}}
+
+ // Bounded changed-region review; unchanged prefix/suffix are omitted.
+fn review_diff<'a>(before:&'a str,after:&'a str)->Vec<(char,&'a str)>{
+    let a:Vec<_>=before.lines().collect();let b:Vec<_>=after.lines().collect();
+    let prefix=a.iter().zip(&b).take_while(|(x,y)|x==y).count();
+    let suffix=a[prefix..].iter().rev().zip(b[prefix..].iter().rev()).take_while(|(x,y)|x==y).count();
+    let mut out=Vec::new();
+    if prefix>0{out.push((' ',"… unchanged prefix …"));}
+    for line in a[prefix..a.len()-suffix].iter().take(500){out.push(('-',*line));}
+    if a.len()-suffix-prefix>500{out.push((' ',"… additional removed lines omitted …"));}
+    for line in b[prefix..b.len()-suffix].iter().take(500){out.push(('+',*line));}
+    if b.len()-suffix-prefix>500{out.push((' ',"… additional added lines omitted …"));}
+    if suffix>0{out.push((' ',"… unchanged suffix …"));}
+    out
+}
+#[cfg(test)]mod review_tests{use super::*;#[test]fn replacement(){let d=review_diff("a\nb\nc","a\nx\nc");assert!(d.contains(&('-', "b")));assert!(d.contains(&('+',"x")));}#[test]fn identical(){assert!(review_diff("a","a").iter().all(|(k,_)|*k==' '));}#[test]fn insertion(){assert!(review_diff("a","a\nb").contains(&('+',"b")));}}
