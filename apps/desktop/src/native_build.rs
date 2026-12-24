@@ -5,6 +5,7 @@ pub struct Location {pub path:PathBuf,pub line:usize,pub column:usize}
 #[derive(Default)]
 pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>, logs:Vec<String>, log_rx:Option<Receiver<String>>, locations:Vec<Location>, jump:Option<Location>}
 impl Build{
+    pub fn diagnostic_context(&self)->String{let mut lines=Vec::new();let mut size=0;for line in self.logs.iter().rev(){if size+line.len()+1>16000{break;}size+=line.len()+1;lines.push(line.as_str());}lines.reverse();lines.join("\n")}
     pub fn running(&self)->bool{self.receiver.is_some()}
     pub fn poll(&mut self)->Option<Result<PathBuf,String>>{
         if let Some(rx)=&self.log_rx {
