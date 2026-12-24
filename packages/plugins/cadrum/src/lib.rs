@@ -26,6 +26,10 @@ impl CadrumKernel {
     }
 }
 impl GeometryKernel for CadrumKernel {
+    fn geometry_summary(&self)->Option<tessera_runtime::GeometrySummary>{
+        let solid=self.solid.as_ref()?;
+        Some(tessera_runtime::GeometrySummary{volume_mm3:solid.volume(),area_mm2:solid.area(),faces:solid.iter_face().count(),edges:solid.iter_edge().count()})
+    }
     fn id(&self) -> &'static str { "cadrum-occt" }
 
     fn evaluate(&mut self, request: &ModelDefinition) -> Result<PreviewMesh, String> {
@@ -59,6 +63,7 @@ mod tests {
         let mesh = k.evaluate(&ModelDefinition::starter()).unwrap();
         assert!((mesh.volume_mm3 - 72000.0).abs() < 1e-5);
         assert_eq!(mesh.face_ids.len(), mesh.indices.len() / 3);
+        let summary=k.geometry_summary().unwrap();assert_eq!(summary.faces,6);assert_eq!(summary.edges,12);assert!((summary.area_mm2-15840.0).abs()<1e-5);
         let mut step = Vec::new();
         k.export_step(&mut step).unwrap();
         assert!(step.starts_with(b"ISO-10303-21"));

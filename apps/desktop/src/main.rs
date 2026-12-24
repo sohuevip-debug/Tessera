@@ -347,6 +347,16 @@ impl eframe::App for TesseraApp {
             if ui.add_enabled(!self.native_build.running()&&self.rust_editor.active_source().is_some()&&!self.native_build.diagnostic_context().is_empty(),egui::Button::new("Prepare AI build repair")).clicked(){
                 self.agent.request_repair(&mut self.agent_draft);
             }
+            if let Some(g)=self.runtime.geometry_summary(){
+                ui.collapsing("Exact B-Rep properties",|ui|{
+                    ui.label(format!("Volume: {:.6} mm³",g.volume_mm3));
+                    ui.label(format!("Area: {:.6} mm²",g.area_mm2));
+                    ui.label(format!("Faces: {} / Edges: {}",g.faces,g.edges));
+                    if ui.button("Include geometry in AI draft").clicked(){
+                        self.agent_draft.push_str(&format!("\nExact B-Rep properties: volume {:.6} mm³; area {:.6} mm²; {} faces; {} edges.",g.volume_mm3,g.area_mm2,g.faces,g.edges));
+                    }
+                });
+            }
             self.agent.show(ui,&mut self.agent_draft,self.rust_editor.active_source(),&self.native_build.diagnostic_context());
             if let Some(source)=self.agent.take_proposal(){
                 self.status=match self.rust_editor.stage_agent_source(source){Ok(())=>{self.show_rust=true;self.layout.show_source=true;"AI source staged; review before saving".into()},Err(e)=>e};

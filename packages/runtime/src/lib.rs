@@ -3,7 +3,10 @@ pub mod rust_source;
 use std::io::Write;
 use tessera_geometry::{ModelDefinition, PreviewMesh};
 
+#[derive(Debug,Clone)]
+pub struct GeometrySummary {pub volume_mm3:f64,pub area_mm2:f64,pub faces:usize,pub edges:usize}
 pub trait GeometryKernel {
+    fn geometry_summary(&self)->Option<GeometrySummary>{None}
     fn id(&self) -> &'static str;
     fn evaluate(&mut self, request: &ModelDefinition) -> Result<PreviewMesh, String>;
     fn export_step(&self, output: &mut dyn Write) -> Result<(), String>;
@@ -64,6 +67,7 @@ impl<K: GeometryKernel> DocumentRuntime<K> {
             Err(e)=>{self.status=EvaluationStatus::Failed;self.diagnostics.push(e.clone());Err(e)}
         }
     }
+    pub fn geometry_summary(&self)->Option<GeometrySummary>{if self.status==EvaluationStatus::Ready{self.kernel.geometry_summary()}else{None}}
     pub fn kernel_id(&self) -> &'static str { self.kernel.id() }
 }
 
