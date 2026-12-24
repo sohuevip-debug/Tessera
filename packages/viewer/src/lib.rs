@@ -96,11 +96,12 @@ impl ViewerState {
         let nav_origin=rect.right_bottom()+Vec2::new(-55.0,-55.0);
         let nav_rect=Rect::from_center_size(nav_origin,Vec2::splat(82.0));
         let nav_click=response.clicked_by(egui::PointerButton::Primary)&&response.interact_pointer_pos().is_some_and(|p|nav_rect.contains(p));
+        let axes= navigation_axes();
+        let mut targets=axes.map(|(axis,label,color,yaw,pitch)|{let c=self.camera(axis,[0.0;3]);(nav_origin+Vec2::new(c[0],-c[1])*28.0,c[2],label,color,yaw,pitch)});
+        targets.sort_by(|a,b|a.1.total_cmp(&b.1));
+        let hovered=response.hover_pos().filter(|p|nav_rect.contains(*p)).and_then(|p|targets.iter().rev().find(|t|p.distance(t.0)<=9.0)).map(|t|t.2);
         if nav_click {
-            let point=response.interact_pointer_pos().unwrap();
-            let axes=[([1.0,0.0,0.0],std::f32::consts::FRAC_PI_2,0.0),([0.0,1.0,0.0],0.0,0.0),([0.0,0.0,1.0],0.0,-std::f32::consts::FRAC_PI_2)];
-            let nearest=axes.iter().map(|(axis,yaw,pitch)|{let c=self.camera(*axis,[0.0;3]);let end=nav_origin+Vec2::new(c[0],-c[1])*28.0;(point.distance(end),*yaw,*pitch)}).min_by(|a,b|a.0.total_cmp(&b.0));
-            if let Some((distance,yaw,pitch))=nearest {if distance<=12.0{self.standard_view(yaw,pitch);ui.ctx().request_repaint();}}
+            if let Some(target)=targets.iter().find(|t|Some(t.2)==hovered){self.standard_view(target.4,target.5);ui.ctx().request_repaint();}
         }
         if !nav_click && response.clicked_by(egui::PointerButton::Primary) {
             self.selected_solid_faces.clear();
@@ -173,9 +174,11 @@ impl ViewerState {
         let origin=nav_origin;
         painter.circle_filled(origin,40.0,Color32::from_rgba_unmultiplied(20,25,33,210));
         if response.hover_pos().is_some_and(|p|nav_rect.contains(p)){painter.circle_stroke(origin,40.0,Stroke::new(1.0,Color32::from_rgb(130,145,165)));}
-        let mut axes=[([1.0,0.0,0.0],"X",Color32::from_rgb(230,90,90)),([0.0,1.0,0.0],"Y",Color32::from_rgb(90,210,120)),([0.0,0.0,1.0],"Z",Color32::from_rgb(100,150,245))];
-        axes.sort_by(|a,b|self.camera(a.0,[0.0;3])[2].total_cmp(&self.camera(b.0,[0.0;3])[2]));
-        for (axis,label,color) in axes{let c=self.camera(axis,[0.0;3]);let end=origin+Vec2::new(c[0],-c[1])*28.0;painter.line_segment([origin,end],Stroke::new(2.0,color));painter.text(end,egui::Align2::CENTER_CENTER,label,egui::FontId::monospace(11.0),color);}
+        for (end,depth,label,color,_,_) in targets {
+            if depth>=0.0{painter.line_segment([origin,end],Stroke::new(2.0,color));}
+            painter.circle_filled(end,8.0,if hovered==Some(label){Color32::WHITE}else{color});
+            painter.text(end,egui::Align2::CENTER_CENTER,label,egui::FontId::monospace(9.0),Color32::BLACK);
+        }
         painter.text(rect.left_top() + Vec2::new(12.0, 12.0),
             egui::Align2::LEFT_TOP, "Tessera / GPU shaded / mm",
             egui::FontId::monospace(11.0), Color32::from_rgb(174, 186, 200));
@@ -216,3 +219,11 @@ mod camera_controls_tests {
     #[test] fn fit_preserves_visibility_and_orientation(){let mut v=ViewerState::default();v.hidden_faces.insert(42);v.selected_face=Some(7);v.yaw=0.3;v.zoom=2.0;v.fit();assert_eq!(v.yaw,0.3);assert_eq!(v.zoom,1.0);assert!(v.hidden_faces.contains(&42));assert_eq!(v.selected_face,Some(7));}
     #[test] fn zoom_is_bounded(){let mut v=ViewerState::default();v.zoom_by(1000.0);assert_eq!(v.zoom,30.0);v.zoom_by(f32::NAN);assert_eq!(v.zoom,30.0);}
 }
+
+fn navigation_axes()->[([f32;3], &'static str,Color32,f32,f32);6]{
+    use std::f32::consts::{PI,FRAC_PI_2};
+    let x=Color32::from_rgb(230,90,90);let y=Color32::from_rgb(90,210,120);let z=Color32::from_rgb(100,150,245);
+    [([1.,0.,0.],"+X",x,FRAC_PI_2,0.),([-1.,0.,0.],"-X",x,-FRAC_PI_2,0.),([0.,1.,0.],"+Y",y,0.,0.),([0.,-1.,0.],"-Y",y,PI,0.),([0.,0.,1.],"+Z",z,0.,-FRAC_PI_2),([0.,0.,-1.],"-Z",z,0.,FRAC_PI_2)]
+}
+#[cfg(test)]
+#[test] fn navigation_views_face_requested_axis(){for (axis,_,_,yaw,pitch) in navigation_axes(){let mut v=ViewerState::default();v.standard_view(yaw,pitch);let c=v.camera(axis,[0.;3]);assert!(c[2]>0.999);}}
