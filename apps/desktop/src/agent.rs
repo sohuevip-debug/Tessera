@@ -1,18 +1,26 @@
 //! Explicit user-initiated remote model requests. Responses are text, never executed.
 use std::{io::Read,sync::mpsc::{self,Receiver},time::Duration};
 use serde_json::{json,Value};
-pub struct Assistant{endpoint:String,model:String,reply:String,status:String,receiver:Option<Receiver<Result<String,String>>>}
-impl Default for Assistant{fn default()->Self{Self{endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),receiver:None}}}
+pub struct Assistant{endpoint:String,model:String,reply:String,status:String,history:Vec<Value>,receiver:Option<Receiver<Result<String,String>>>}
+impl Default for Assistant{fn default()->Self{Self{endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),history:Vec::new(),receiver:None}}}
 impl Assistant{
     pub fn show(&mut self,ui:&mut egui::Ui,draft:&mut String){
         if let Some(rx)=&self.receiver{
             match rx.try_recv(){
-                Ok(result)=>{self.receiver=None;match result{Ok(text)=>{self.reply=text;self.status="Response received; review before using".into();},Err(e)=>self.status=e}},
+                Ok(result)=>{self.receiver=None;match result{Ok(text)=>{self.history.push(json!({"role":"assistant","content":text.clone()}));self.reply=text;self.status="Response received; review before using".into();},Err(e)=>{self.history.pop();self.status=e}}},
                 Err(mpsc::TryRecvError::Disconnected)=>{self.receiver=None;self.status="Request worker stopped".into();},
                 Err(mpsc::TryRecvError::Empty)=>{ui.ctx().request_repaint_after(Duration::from_millis(100));}
             }
         }
         ui.label("OpenAI-compatible provider");
+        if ui.add_enabled(self.receiver.is_none(),egui::Button::new("New conversation")).clicked(){self.history.clear();self.reply.clear();self.status.clear();}
+        egui::ScrollArea::vertical().max_height(300.).show(ui,|ui|{
+            for message in &self.history{
+                ui.strong(if message["role"]=="user"{"You"}else{"Assistant"});
+                ui.label(message["content"].as_str().unwrap_or(""));
+                ui.separator();
+            }
+        });
         ui.text_edit_singleline(&mut self.endpoint);
         ui.add(egui::TextEdit::singleline(&mut self.model).hint_text("Model ID"));
         ui.label("API key: TESSERA_API_KEY environment variable (not saved)");
@@ -20,8 +28,11 @@ impl Assistant{
         ui.label("Send transmits only this request to the configured provider. No local files are attached.");
         if ui.add_enabled(self.receiver.is_none()&&!draft.trim().is_empty()&&!self.model.trim().is_empty(),egui::Button::new("Send to AI")).clicked(){
             let endpoint=self.endpoint.clone();let model=self.model.clone();let prompt=draft.clone();
+            if self.history.len()>=40{self.history.drain(..2);}
+            self.history.push(json!({"role":"user","content":prompt}));
+            let messages=self.history.clone();
             let(tx,rx)=mpsc::channel();self.receiver=Some(rx);self.status="Request running".into();self.reply.clear();
-            std::thread::spawn(move||{let _=tx.send(request(&endpoint,&model,&prompt));});
+            std::thread::spawn(move||{let _=tx.send(request(&endpoint,&model,&messages));});
         }
         ui.label(&self.status);
         if !self.reply.is_empty(){
@@ -30,13 +41,15 @@ impl Assistant{
         }
     }
 }
-fn request(endpoint:&str,model:&str,prompt:&str)->Result<String,String>{
+fn request(endpoint:&str,model:&str,history:&[Value])->Result<String,String>{
     let url=reqwest::Url::parse(endpoint).map_err(|_|"Invalid provider URL")?;
     if url.scheme()!="https"||url.host_str().is_none()||!url.username().is_empty()||url.password().is_some(){return Err("Provider must use HTTPS without embedded credentials".into());}
-    if prompt.len()>65536||model.len()>256{return Err("Request exceeds size limit".into());}
+    if history.iter().any(|m|m["content"].as_str().unwrap_or("").len()>65536)||serde_json::to_vec(history).map_err(|_|"Invalid conversation")?.len()>262144||model.len()>256{return Err("Request exceeds size limit".into());}
     let key=std::env::var("TESSERA_API_KEY").map_err(|_|"Set TESSERA_API_KEY before launching Tessera")?;
     let client=reqwest::blocking::Client::builder().timeout(Duration::from_secs(120)).redirect(reqwest::redirect::Policy::none()).build().map_err(|_|"Cannot initialize HTTP client")?;
-    let response=client.post(url).bearer_auth(key).json(&json!({"model":model,"messages":[{"role":"system","content":"You are Tessera CAD assistant. Explain modeling approaches and propose Rust code using the native cadrum SDK. Do not claim code has been executed."},{"role":"user","content":prompt}]})).send().map_err(|_|"Provider request failed")?;
+    let mut messages=vec![json!({"role":"system","content":"You are Tessera CAD assistant. Propose Rust code using the native cadrum SDK. Never claim unexecuted code was executed."})];
+    messages.extend_from_slice(history);
+    let response=client.post(url).bearer_auth(key).json(&json!({"model":model,"messages":messages})).send().map_err(|_|"Provider request failed")?;
     if !response.status().is_success(){return Err(format!("Provider HTTP {}",response.status()));}
     let mut bytes=Vec::new();response.take(2_097_153).read_to_end(&mut bytes).map_err(|_|"Cannot read provider response")?;
     if bytes.len()>2_097_152{return Err("Provider response exceeds 2 MiB".into());}
