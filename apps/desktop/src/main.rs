@@ -20,6 +20,7 @@ mod agent;
 struct TesseraApp {
     dark: bool,
     show_home: bool,
+    dragged_tab: Option<usize>,
     show_project: bool,
     show_agent: bool,
     source_width: f32,
@@ -59,6 +60,7 @@ impl TesseraApp {
         let mut app = Self {
             dark: layout.dark,
             show_home: false,
+            dragged_tab: None,
             show_project: layout.show_project,
             show_agent: layout.show_agent,
             source_width: layout.source_width,
@@ -308,9 +310,10 @@ impl eframe::App for TesseraApp {
         if fitted.tabbed_panes {
             let groups=fitted.groups();
             egui::TopBottomPanel::top("dock-tabs").show(ctx,|ui|{ui.horizontal(|ui|{
-                for (side,group) in groups.iter().enumerate(){ui.label(if side==0{"Left"}else{"Right"});for &id in group{let active=if side==0{&mut self.layout.active_left}else{&mut self.layout.active_right};if ui.selectable_label(*active==id,["Project","Source","Agent"][id]).clicked(){*active=id;}}ui.separator();}
+                for (side,group) in groups.iter().enumerate(){ui.label(if side==0{"Left"}else{"Right"});for &id in group{let active=if side==0{self.layout.active_left}else{self.layout.active_right};let response=ui.add(egui::Button::new(["Project","Source","Agent"][id]).selected(active==id).sense(egui::Sense::click_and_drag()));if response.clicked(){self.layout.activate(id);}if response.drag_started(){self.dragged_tab=Some(id);}if response.contains_pointer()&&ui.input(|i|i.pointer.any_released()){if let Some(from)=self.dragged_tab.take(){self.layout.dock(from,side==1);self.layout.reorder(from,id);}}}ui.separator();}
             });});
-            fitted.active_left=self.layout.active_left;fitted.active_right=self.layout.active_right;
+            if ctx.input(|i|i.pointer.any_released()){self.dragged_tab=None;}
+            fitted=self.layout.clone();fitted.show_project=self.show_project;fitted.show_agent=self.show_agent;fitted.source_width=self.source_width;
         }
         let visible=fitted.active_panes();fitted.show_project=visible[0];fitted.show_source=visible[1];fitted.show_agent=visible[2];
         let pane_widths=fitted.fitted_widths(ctx.content_rect().width());
