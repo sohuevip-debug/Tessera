@@ -88,7 +88,12 @@ impl TesseraApp {
 
     fn save(&mut self) {
         match Project::from_json(&self.source).and_then(|p| p.save(Path::new(&self.project_path))) {
-            Ok(()) => self.status = format!("Saved {}", self.project_path),
+            Ok(()) => {
+                let path=history::History::sidecar(Path::new(&self.project_path));
+                self.status=if self.source==self.evaluated_source && self.runtime.status==EvaluationStatus::Ready {
+                    match self.history.save(&path) { Ok(())=>format!("Saved {} and revision history",self.project_path), Err(e)=>format!("Project saved; history save failed: {e}") }
+                } else { format!("Saved {} (unbuilt source; history not saved)",self.project_path) };
+            },
             Err(e) => self.status = format!("Save failed: {e}"),
         }
     }
@@ -98,7 +103,7 @@ impl TesseraApp {
             Ok(project) => {
                 self.source = project.to_json().expect("validated project");
                 self.project = project;
-                self.history = history::History::new(self.source.clone());
+                self.history = history::History::load(&history::History::sidecar(Path::new(&self.project_path)), &self.source).unwrap_or_else(|_| history::History::new(self.source.clone()));
                 self.evaluate();
             }
             Err(e) => self.status = format!("Open failed: {e}"),
@@ -123,7 +128,7 @@ impl eframe::App for TesseraApp {
                 ui.separator();
                 ui.label(RichText::new("WORKSPACE").small().color(Color32::GRAY));
                 ui.separator();
-                if ui.button("Build").clicked() { self.evaluate(); }
+                if ui.button("Build").clicked() || ctx.input(|i| i.key_pressed(egui::Key::F5)) { self.evaluate(); }
                 if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo")).clicked() {
                     if let Some(source) = self.history.undo() { self.source = source; self.evaluate(); }
                 }
@@ -131,7 +136,7 @@ impl eframe::App for TesseraApp {
                     if let Some(source) = self.history.redo() { self.source = source; self.evaluate(); }
                 }
                 ui.checkbox(&mut self.show_parameters, "Parameters");
-                if ui.button("Save").clicked() { self.save(); }
+                if ui.button("Save").clicked() || ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) { self.save(); }
                 if ui.button("Open").clicked() { self.open(); }
                 if ui.add_enabled(self.runtime.status == EvaluationStatus::Ready && self.source == self.evaluated_source,
                     egui::Button::new("Export STEP")).clicked() { self.export(); }
