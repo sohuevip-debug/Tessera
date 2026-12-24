@@ -1,5 +1,5 @@
 //! Native Rust modeling SDK. The caller owns the exact cadrum solid.
-pub use cadrum::{DVec3,Solid};
+pub use cadrum::{DVec3,Edge,Face,Solid};
 use tessera_geometry::PreviewMesh;
 pub fn box_solid(length:f64,width:f64,height:f64)->Result<Solid,String>{
     dimensions(&[length,width,height])?;
@@ -40,4 +40,58 @@ mod tests{
     use super::*;
     #[test]fn parametric_native_box(){let w=30.0;let s=box_solid(w*2.0,w,5.0).unwrap();assert!((s.volume()-9000.0).abs()<1e-5);assert!(preview(&s).is_ok());}
     #[test]fn invalid_dimensions(){assert!(box_solid(0.0,1.0,1.0).is_err());assert!(cylinder(f64::NAN,1.0).is_err());}
+}
+
+pub fn sphere(radius:f64)->Result<Solid,String>{
+    dimensions(&[radius])?;
+    Ok(Solid::sphere(radius))
+}
+pub fn cone(bottom:f64,top:f64,height:f64)->Result<Solid,String>{
+    dimensions(&[height])?;
+    if !bottom.is_finite()||!top.is_finite()||bottom<0.0||top<0.0||bottom.max(top)>1_000_000.0||bottom.max(top)==0.0{return Err("Invalid cone radii".into());}
+    Ok(Solid::cone(bottom,top,DVec3::Z*height))
+}
+pub fn polygon(points:&[DVec3])->Result<Vec<Edge>,String>{
+    if points.len()<3||points.len()>10000||points.iter().any(|p|!p.is_finite()){return Err("Invalid polygon".into());}
+    (0..points.len()).map(|i|{
+        let a=points[i];let b=points[(i+1)%points.len()];
+        if a.distance(b)<=1e-9{return Err("Degenerate polygon edge".into());}
+        Edge::line(a,b).map_err(|e|e.to_string())
+    }).collect()
+}
+pub fn extrude(profile:&[Edge],direction:DVec3)->Result<Solid,String>{
+    if profile.is_empty()||!direction.is_finite()||direction.length()<=1e-9{return Err("Invalid extrusion".into());}
+    Solid::extrude(profile,direction).map_err(|e|e.to_string())
+}
+pub fn revolve(profile:&[Edge],origin:DVec3,axis:DVec3,angle:f64)->Result<Solid,String>{
+    if profile.is_empty()||!origin.is_finite()||!axis.is_finite()||axis.length()<=1e-9||!angle.is_finite()||angle<=0.0||angle>std::f64::consts::TAU{return Err("Invalid revolution".into());}
+    Solid::revolve(profile,origin,axis.normalize(),angle).map_err(|e|e.to_string())
+}
+pub fn fillet(solid:&Solid,radius:f64,ids:&[u64])->Result<Solid,String>{
+    dimensions(&[radius])?;
+    let edges=selected_edges(solid,ids)?;
+    solid.fillet_edges(radius,edges).map_err(|e|e.to_string())
+}
+pub fn chamfer(solid:&Solid,distance:f64,ids:&[u64])->Result<Solid,String>{
+    dimensions(&[distance])?;
+    let edges=selected_edges(solid,ids)?;
+    solid.chamfer_edges(distance,edges).map_err(|e|e.to_string())
+}
+fn selected_edges<'a>(solid:&'a Solid,ids:&[u64])->Result<Vec<&'a Edge>,String>{
+    let wanted:std::collections::BTreeSet<_>=ids.iter().copied().collect();
+    let edges:Vec<_>=solid.iter_edge().filter(|e|wanted.contains(&e.id())).collect();
+    let found:std::collections::BTreeSet<_>=edges.iter().map(|e|e.id()).collect();
+    if wanted.is_empty()||found!=wanted{return Err("Missing or stale edge selection".into());}
+    Ok(edges)
+}
+#[cfg(test)]
+mod operation_tests{
+    use super::*;
+    #[test]fn rectangular_extrusion(){
+        let p=polygon(&[DVec3::ZERO,DVec3::new(10.,0.,0.),DVec3::new(10.,20.,0.),DVec3::new(0.,20.,0.)]).unwrap();
+        let s=extrude(&p,DVec3::Z*5.).unwrap();
+        assert!((s.volume()-1000.).abs()<1e-5);
+    }
+    #[test]fn sphere_volume(){let s=sphere(2.).unwrap();assert!((s.volume()-32.*std::f64::consts::PI/3.).abs()<1e-5);}
+    #[test]fn invalid_edge_selection(){let s=box_solid(10.,10.,10.).unwrap();assert!(fillet(&s,1.,&[]).is_err());}
 }
