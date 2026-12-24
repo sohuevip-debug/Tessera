@@ -27,7 +27,7 @@ impl CadrumKernel {
 }
 impl GeometryKernel for CadrumKernel {
     fn solid_summaries(&self)->Vec<tessera_runtime::SolidSummary>{
-        self.solids.iter().map(|s|tessera_runtime::SolidSummary{id:s.id(),volume_mm3:s.volume(),face_ids:s.iter_face().map(|f|f.id()).collect()}).collect()
+        self.solids.iter().map(|s|tessera_runtime::SolidSummary{id:s.id(),volume_mm3:s.volume(),face_ids:s.iter_face().map(|f|f.id()).collect(),edge_ids:s.iter_edge().map(|e|e.id()).collect()}).collect()
     }
     fn geometry_summary(&self)->Option<tessera_runtime::GeometrySummary>{
         if self.solids.is_empty(){return None;}

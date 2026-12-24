@@ -395,12 +395,23 @@ impl eframe::App for TesseraApp {
         }
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading(if self.native_view {"3D View — native Rust output"} else {"3D View — project"});
-            if let Some(id) = self.viewer.selected_face { ui.label(format!("Selected B-Rep face: {id}")); }
+            if let Some(id) = self.viewer.selected_face { ui.label(format!("Selected B-Rep face: {id}"));
+                if ui.button("Add selected face to AI draft").clicked(){self.agent_draft.push_str(&format!("\nSelected exact face ID {id} (current evaluation only; do not hardcode across rebuilds)."));}
+            }
             ui.collapsing("Native solids",|ui|{
                 for (i,solid) in self.runtime.solid_summaries().iter().enumerate(){
                     let selected=self.viewer.selected_face.is_some_and(|id|solid.face_ids.contains(&id));
                     ui.collapsing(format!("{}Solid {} — {:.3} mm³",if selected{"● "}else{""},i+1,solid.volume_mm3),|ui|{
                         ui.label(format!("Kernel ID: {}",solid.id));
+                        ui.label(format!("{} faces / {} edges",solid.face_ids.len(),solid.edge_ids.len()));
+                        if ui.button("Add solid properties to AI draft").clicked(){
+                            self.agent_draft.push_str(&format!("\nCurrent model solid {}: volume {:.6} mm³, {} faces, {} edges. Kernel ID {} is valid only for this evaluation.",i+1,solid.volume_mm3,solid.face_ids.len(),solid.edge_ids.len(),solid.id));
+                        }
+                        ui.collapsing("Exact edge IDs",|ui|{
+                            egui::ScrollArea::vertical().id_salt(("solid-edges",i)).max_height(120.).show(ui,|ui|{
+                                for id in &solid.edge_ids{ui.monospace(format!("Edge {id}"));}
+                            });
+                        });
                         egui::ScrollArea::vertical().id_salt(("solid-faces",i)).max_height(150.).show(ui,|ui|{
                             for id in &solid.face_ids{
                                 if ui.selectable_label(self.viewer.selected_face==Some(*id),format!("Face {id}")).clicked(){self.viewer.selected_face=Some(*id);}
