@@ -345,11 +345,7 @@ impl eframe::App for TesseraApp {
                 });
                 if let Some(error)=&self.files.error { ui.label(error); }
                 egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                    for entry in &self.files.entries {
-                        if ui.selectable_label(self.files.selected.as_ref()==Some(entry),entry.to_string_lossy()).clicked() {
-                            self.files.selected=Some(entry.clone());
-                        }
-                    }
+                    self.files.show_tree(ui,self.rust_editor.active_path());
                 });
                 if ui.button("Open selected Rust source").clicked(){
                     match self.files.selected_file(){Ok(path) if path.extension().and_then(|x|x.to_str())==Some("rs")=>{self.show_rust=true;self.layout.activate(1);self.rust_editor.navigate(path,1,1);},Ok(_)=>self.status="Select a Rust source file".into(),Err(e)=>self.status=e}
