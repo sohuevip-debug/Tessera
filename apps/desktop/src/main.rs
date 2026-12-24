@@ -226,7 +226,16 @@ impl eframe::App for TesseraApp {
         });
         if self.show_project { (if self.layout.project_right{egui::SidePanel::right("tessera-project-right")}else{egui::SidePanel::left("tessera-project")}).resizable(true).default_width(self.layout.project_width).show(ctx, |ui| {
             self.layout.project_width = ui.max_rect().width();
-            ui.heading("Project");
+            ui.horizontal(|ui|{
+                let handle=ui.add(egui::Label::new("⠿ Project").sense(egui::Sense::drag()));
+                if handle.drag_stopped(){
+                    if let Some(pos)=ctx.pointer_latest_pos(){
+                        self.layout.project_right=pos.x>ctx.content_rect().center().x;
+                    }
+                }
+                if ui.small_button("Move").clicked(){self.layout.project_right=!self.layout.project_right;}
+                if ui.small_button("Hide").clicked(){self.show_project=false;}
+            });
             ui.separator();
             ui.label("Project path");
             ui.text_edit_singleline(&mut self.project_path);
@@ -321,7 +330,16 @@ impl eframe::App for TesseraApp {
         }
         if self.show_agent { (if self.layout.agent_left{egui::SidePanel::left("tessera-agent-left")}else{egui::SidePanel::right("tessera-agent")}).resizable(true).default_width(self.layout.agent_width).show(ctx, |ui| {
             self.layout.agent_width = ui.max_rect().width();
-            ui.heading("AI Assistant");
+            ui.horizontal(|ui|{
+                let handle=ui.add(egui::Label::new("⠿ AI Assistant").sense(egui::Sense::drag()));
+                if handle.drag_stopped(){
+                    if let Some(pos)=ctx.pointer_latest_pos(){
+                        self.layout.agent_left=pos.x<ctx.content_rect().center().x;
+                    }
+                }
+                if ui.small_button("Move").clicked(){self.layout.agent_left=!self.layout.agent_left;}
+                if ui.small_button("Hide").clicked(){self.show_agent=false;}
+            });
             ui.separator();
             ui.label("Tau Agent / model provider");
             ui.label(RichText::new("Not connected in Phase 0. No simulated AI responses.").weak());
