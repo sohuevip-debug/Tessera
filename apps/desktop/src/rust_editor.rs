@@ -1,9 +1,10 @@
 //! Multi-file local Rust editor. Opening a file never executes it.
 use std::{path::PathBuf,io::Read};
 #[derive(Default)]
-pub struct Workspace { path:String, tabs:Vec<Tab>, active:usize, status:String }
+pub struct Workspace { path:String, tabs:Vec<Tab>, active:usize, status:String, jump:Option<(usize,usize)> }
 struct Tab { path:PathBuf, source:String, saved:String }
 impl Workspace {
+    pub fn navigate(&mut self,path:PathBuf,line:usize,column:usize){self.path=path.to_string_lossy().into_owned();match self.open(){Ok(())=>{self.jump=Some((line,column));self.status=format!("Line {line}, column {column}");},Err(e)=>self.status=e}}
     fn open(&mut self)->Result<(),String>{
         let path=PathBuf::from(&self.path).canonicalize().map_err(|e|e.to_string())?;
         if path.extension().and_then(|s|s.to_str())!=Some("rs"){return Err("Choose a Rust source file".into());}
@@ -37,11 +38,19 @@ impl Workspace {
                 }
                 close=ui.add_enabled(tab.source==tab.saved,egui::Button::new("Close")).clicked();
             });
+            let jump=self.jump.take();
             let dark=ui.visuals().dark_mode;
             let mut layouter=|ui:&egui::Ui,text:&dyn egui::TextBuffer,width:f32|{
                 let mut job=highlight(text.as_str(),dark);job.wrap.max_width=width;ui.fonts_mut(|f|f.layout_job(job))
             };
-            egui::ScrollArea::both().show(ui,|ui|{ui.add(egui::TextEdit::multiline(&mut tab.source).code_editor().desired_width(f32::INFINITY).layouter(&mut layouter));});
+            egui::ScrollArea::both().show(ui,|ui|{let mut output=egui::TextEdit::multiline(&mut tab.source).code_editor().desired_width(f32::INFINITY).layouter(&mut layouter).show(ui);
+                if let Some((line,column))=jump{
+                    let index=tab.source.split_inclusive('\n').take(line.saturating_sub(1)).map(|s|s.chars().count()).sum::<usize>()+column.saturating_sub(1);
+                    let cursor=egui::text::CCursor::new(index.min(tab.source.chars().count()));
+                    output.state.cursor.set_char_range(Some(egui::text::CCursorRange::one(cursor)));
+                    output.state.store(ui.ctx(),output.response.id);
+                    output.response.request_focus();
+                }});
         }
         if close{self.tabs.remove(self.active);self.active=self.active.min(self.tabs.len().saturating_sub(1));}
         ui.label(&self.status);

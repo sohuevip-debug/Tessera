@@ -1,12 +1,16 @@
 //! Explicitly trusted Cargo project build. Not a security sandbox.
 use std::{path::PathBuf, sync::mpsc::{self,Receiver},process::{Command,Stdio},time::{Instant,Duration}};
+#[derive(Clone)]
+pub struct Location {pub path:PathBuf,pub line:usize,pub column:usize}
 #[derive(Default)]
-pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>, logs:Vec<String>, log_rx:Option<Receiver<String>>}
+pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>, logs:Vec<String>, log_rx:Option<Receiver<String>>, locations:Vec<Location>, jump:Option<Location>}
 impl Build{
     pub fn running(&self)->bool{self.receiver.is_some()}
     pub fn poll(&mut self)->Option<Result<PathBuf,String>>{
         if let Some(rx)=&self.log_rx {
-            for line in rx.try_iter().take(256){self.logs.push(line);}
+            for line in rx.try_iter().take(256){
+                if let Some(raw)=line.strip_prefix("\u{1e}") {if let Ok(v)=serde_json::from_str::<serde_json::Value>(raw){if let (Some(path),Some(row),Some(col))=(v["path"].as_str(),v["line"].as_u64(),v["column"].as_u64()){if self.locations.len()<1000{self.locations.push(Location{path:PathBuf::from(path),line:row as usize,column:col as usize});}}}}else{self.logs.push(line);}
+            }
             if self.logs.len()>1000 {self.logs.drain(..self.logs.len()-1000);}
         }
         let result=match self.receiver.as_ref()?.try_recv(){
@@ -16,6 +20,7 @@ impl Build{
         };
         self.receiver=None;self.trusted=false;Some(result)
     }
+    pub fn take_jump(&mut self)->Option<Location>{let mut loc=self.jump.take()?;if loc.path.is_relative(){loc.path=PathBuf::from(&self.manifest).canonicalize().ok()?.parent()?.join(loc.path);}Some(loc)}
     pub fn show(&mut self,ui:&mut egui::Ui){
         ui.label("Trusted local Cargo model");
         ui.add_enabled_ui(!self.running(),|ui|{
@@ -27,12 +32,15 @@ impl Build{
         if ui.add_enabled(self.trusted&&!self.running(),egui::Button::new("Build and run Rust model")).clicked(){
             let manifest=PathBuf::from(&self.manifest);let package=self.package.clone();
             let (tx,rx)=mpsc::channel();self.receiver=Some(rx);
-            let (log_tx,log_rx)=mpsc::channel();self.log_rx=Some(log_rx);self.logs.clear();
+            let (log_tx,log_rx)=mpsc::channel();self.log_rx=Some(log_rx);self.logs.clear();self.locations.clear();self.jump=None;
             std::thread::spawn(move||{let _=tx.send(run(manifest,package,log_tx));});
         }
         if self.running(){ui.spinner();ui.label("Building native model…");}
         ui.collapsing("Build diagnostics",|ui|{
             egui::ScrollArea::vertical().max_height(220.).stick_to_bottom(true).show(ui,|ui|{
+                for location in &self.locations {
+                    if ui.link(format!("{}:{}:{}",location.path.display(),location.line,location.column)).clicked(){self.jump=Some(location.clone());}
+                }
                 for line in &self.logs {ui.monospace(line);}
             });
         });
@@ -80,6 +88,14 @@ fn read_logs(reader:impl std::io::Read,tx:mpsc::Sender<String>,json:bool){
             if let Ok(v)=serde_json::from_str::<serde_json::Value>(&line){
                 if v["reason"]=="compiler-message" {
                     let message=&v["message"];
+                    if let Some(spans)=message["spans"].as_array(){
+                        for span in spans.iter().filter(|s|s["is_primary"]==true){
+                            if let Some(file)=span["file_name"].as_str(){
+                                let payload=serde_json::json!({"path":file,"line":span["line_start"],"column":span["column_start"]});
+                                if tx.send(format!("\u{1e}{payload}")).is_err(){return;}
+                            }
+                        }
+                    }
                     let rendered=message["rendered"].as_str().or_else(||message["message"].as_str()).unwrap_or("Compiler diagnostic");
                     for line in rendered.lines(){if tx.send(line.to_owned()).is_err(){return;}}
                 }

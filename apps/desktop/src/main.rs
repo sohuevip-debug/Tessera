@@ -279,6 +279,7 @@ impl eframe::App for TesseraApp {
             }
             ui.collapsing("Native Rust model output", |ui| {
                 self.native_build.show(ui);
+                if let Some(loc)=self.native_build.take_jump(){self.show_rust=true;self.rust_editor.navigate(loc.path,loc.line,loc.column);}
                 ui.label("OCCT binary B-Rep file");
                 ui.text_edit_singleline(&mut self.native_path);
                 if ui.button("Load native model").clicked(){self.open_native();}
