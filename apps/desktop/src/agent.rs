@@ -2,9 +2,10 @@
 use std::{io::Read,sync::mpsc::{self,Receiver},time::Duration};
 use serde_json::{json,Value};
 mod tools;
-pub struct Assistant{endpoint:String,model:String,reply:String,status:String,history:Vec<Value>,receiver:Option<Receiver<Result<String,String>>>}
-impl Default for Assistant{fn default()->Self{Self{endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),history:Vec::new(),receiver:None}}}
+pub struct Assistant{endpoint:String,model:String,reply:String,status:String,history:Vec<Value>,proposal:Option<String>,receiver:Option<Receiver<Result<String,String>>>}
+impl Default for Assistant{fn default()->Self{Self{endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),history:Vec::new(),proposal:None,receiver:None}}}
 impl Assistant{
+    pub fn take_proposal(&mut self)->Option<String>{self.proposal.take()}
     pub fn show(&mut self,ui:&mut egui::Ui,draft:&mut String){
         if let Some(rx)=&self.receiver{
             match rx.try_recv(){
@@ -39,6 +40,7 @@ impl Assistant{
         if !self.reply.is_empty(){
             egui::ScrollArea::vertical().max_height(360.).show(ui,|ui|{ui.label(&self.reply);});
             if ui.button("Copy response").clicked(){ui.ctx().copy_text(self.reply.clone());}
+            if let Some(code)=rust_block(&self.reply){if ui.button("Stage Rust code in active editor").clicked(){self.proposal=Some(code);}}
         }
     }
 }
@@ -69,3 +71,16 @@ fn request(endpoint:&str,model:&str,history:&[Value])->Result<String,String>{
     }
     Err("Tool iteration limit reached".into())
 }
+
+fn rust_block(text:&str)->Option<String>{
+    let mut lines=text.lines();let mut result=None;
+    while let Some(line)=lines.next(){
+        if line.trim()=="```rust"{
+            if result.is_some(){return None;}
+            let mut code=String::new();let mut closed=false;
+            for line in lines.by_ref(){if line.trim()=="```"{closed=true;break;}code.push_str(line);code.push('\n');if code.len()>2_097_152{return None;}}
+            if !closed||code.trim().is_empty(){return None;}result=Some(code);
+        }
+    }result
+}
+#[cfg(test)]mod proposal_tests{use super::*;#[test]fn extracts(){assert_eq!(rust_block("text\n```rust\nfn main() {}\n```").as_deref(),Some("fn main() {}\n"));}#[test]fn rejects_unclosed(){assert!(rust_block("```rust\nfn main(){}").is_none());}}

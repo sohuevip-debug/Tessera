@@ -4,6 +4,12 @@ use std::{path::PathBuf,io::Read};
 pub struct Workspace { path:String, tabs:Vec<Tab>, active:usize, status:String, jump:Option<(usize,usize)>, lsp:Option<crate::lsp::Session>, lsp_root:String, lsp_trust:bool, cursor:usize }
 struct Tab { path:PathBuf, source:String, saved:String }
 impl Workspace {
+    pub fn stage_agent_source(&mut self,source:String)->Result<(),String>{
+        let tab=self.tabs.get_mut(self.active).ok_or("Open a Rust source file first")?;
+        if tab.source!=tab.saved{return Err("Save or discard existing edits before staging AI code".into());}
+        if source.len()>2_097_152||source.trim().is_empty(){return Err("Invalid AI source size".into());}
+        tab.source=source;self.status="AI source staged; review and save before building".into();Ok(())
+    }
     pub fn dirty(&self)->bool{self.tabs.iter().any(|t|t.source!=t.saved)}
     pub fn navigate(&mut self,path:PathBuf,line:usize,column:usize){self.path=path.to_string_lossy().into_owned();match self.open(){Ok(())=>{self.jump=Some((line,column));self.status=format!("Line {line}, column {column}");},Err(e)=>self.status=e}}
     fn open(&mut self)->Result<(),String>{

@@ -345,6 +345,9 @@ impl eframe::App for TesseraApp {
             });
             ui.separator();
             self.agent.show(ui,&mut self.agent_draft);
+            if let Some(source)=self.agent.take_proposal(){
+                self.status=match self.rust_editor.stage_agent_source(source){Ok(())=>{self.show_rust=true;self.layout.show_source=true;"AI source staged; review before saving".into()},Err(e)=>e};
+            }
             ui.separator();
             ui.heading("STEP export");
             ui.text_edit_singleline(&mut self.step_path);
