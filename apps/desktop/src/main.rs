@@ -267,6 +267,7 @@ impl eframe::App for TesseraApp {
                 ui.checkbox(&mut self.show_agent, "Agent");
                 ui.menu_button("Workspace",|ui|{
                     ui.checkbox(&mut self.layout.show_source,"Source editor");
+                    ui.checkbox(&mut self.layout.tabbed_panes,"Group panes into tabs");
                     ui.checkbox(&mut self.layout.source_right,"Source on right");
                     ui.checkbox(&mut self.layout.project_right,"Project on right");
                     ui.checkbox(&mut self.layout.agent_left,"Agent on left");
@@ -304,8 +305,16 @@ impl eframe::App for TesseraApp {
         });
         let mut fitted=self.layout.clone();
         fitted.show_project=self.show_project;fitted.show_agent=self.show_agent;fitted.source_width=self.source_width;
+        if fitted.tabbed_panes {
+            let groups=fitted.groups();
+            egui::TopBottomPanel::top("dock-tabs").show(ctx,|ui|{ui.horizontal(|ui|{
+                for (side,group) in groups.iter().enumerate(){ui.label(if side==0{"Left"}else{"Right"});for &id in group{let active=if side==0{&mut self.layout.active_left}else{&mut self.layout.active_right};if ui.selectable_label(*active==id,["Project","Source","Agent"][id]).clicked(){*active=id;}}ui.separator();}
+            });});
+            fitted.active_left=self.layout.active_left;fitted.active_right=self.layout.active_right;
+        }
+        let visible=fitted.active_panes();fitted.show_project=visible[0];fitted.show_source=visible[1];fitted.show_agent=visible[2];
         let pane_widths=fitted.fitted_widths(ctx.content_rect().width());
-        if self.show_project { (if self.layout.project_right{egui::SidePanel::right("tessera-project-right")}else{egui::SidePanel::left("tessera-project")}).resizable(true).default_width(pane_widths[0]).min_width(120.0).max_width((ctx.content_rect().width()-320.0-pane_widths[1]-pane_widths[2]).max(120.0)).show(ctx, |ui| {
+        if visible[0] { (if self.layout.project_right{egui::SidePanel::right("tessera-project-right")}else{egui::SidePanel::left("tessera-project")}).resizable(true).default_width(pane_widths[0]).min_width(120.0).max_width((ctx.content_rect().width()-320.0-pane_widths[1]-pane_widths[2]).max(120.0)).show(ctx, |ui| {
             if pane_widths[0]>=fitted.project_width-1.0 {self.layout.project_width = ui.max_rect().width();}
             ui.horizontal(|ui|{
                 let handle=ui.add(egui::Label::new("⠿ Project").sense(egui::Sense::drag()));
@@ -416,7 +425,7 @@ impl eframe::App for TesseraApp {
             ui.label(RichText::new("Docking parity pending; build history enabled").weak().small());
         });
         }
-        if self.show_agent { (if self.layout.agent_left{egui::SidePanel::left("tessera-agent-left")}else{egui::SidePanel::right("tessera-agent")}).resizable(true).default_width(pane_widths[2]).min_width(120.0).max_width((ctx.content_rect().width()-320.0-pane_widths[0]-pane_widths[1]).max(120.0)).show(ctx, |ui| {
+        if visible[2] { (if self.layout.agent_left{egui::SidePanel::left("tessera-agent-left")}else{egui::SidePanel::right("tessera-agent")}).resizable(true).default_width(pane_widths[2]).min_width(120.0).max_width((ctx.content_rect().width()-320.0-pane_widths[0]-pane_widths[1]).max(120.0)).show(ctx, |ui| {
             if pane_widths[2]>=fitted.agent_width-1.0 {self.layout.agent_width = ui.max_rect().width();}
             ui.horizontal(|ui|{
                 let handle=ui.add(egui::Label::new("⠿ AI Assistant").sense(egui::Sense::drag()));
@@ -455,7 +464,7 @@ impl eframe::App for TesseraApp {
             ui.label(RichText::new("Only the validated native OCCT B-Rep is exported.").weak().small());
         });
         }
-        if self.layout.show_source {
+        if visible[1] {
         let panel=if self.layout.source_right{egui::SidePanel::right("tessera-source-right")}else{egui::SidePanel::left("tessera-source")};
         panel.resizable(true).default_width(pane_widths[1]).min_width(120.0).max_width((ctx.content_rect().width()-320.0-pane_widths[0]-pane_widths[2]).max(120.0)).show(ctx, |ui| {
                 ui.horizontal(|ui|{
