@@ -25,12 +25,16 @@ impl WorkspaceFiles {
             Err(e)=>self.error=Some(e.to_string()),
         }
     }
-    pub fn selected_project(&self)->Result<PathBuf,String> {
+    pub fn selected_file(&self)->Result<PathBuf,String> {
         let root=self.root.as_ref().ok_or("Scan a workspace first")?;
         let relative=self.selected.as_ref().ok_or("Select a project file")?;
         if !self.entries.contains(relative) {return Err("File is not in workspace listing".into());}
         let path=root.join(relative).canonicalize().map_err(|e|e.to_string())?;
         if !path.starts_with(root) || !path.is_file() {return Err("File is outside workspace".into());}
+        Ok(path)
+    }
+    pub fn selected_project(&self)->Result<PathBuf,String>{
+        let path=self.selected_file()?;
         if path.extension().and_then(|x|x.to_str())!=Some("json") {return Err("Only native JSON projects can currently be opened".into());}
         tessera_project::Project::load(&path)?;
         Ok(path)
@@ -46,8 +50,8 @@ fn collect(root:&Path,dir:&Path,depth:usize,out:&mut Vec<PathBuf>)->Result<(),St
         let name=entry.file_name();
         if kind.is_dir() {
             if name!="target" && name!="node_modules" && !name.to_string_lossy().starts_with('.') {collect(root,&path,depth+1,out)?;}
-        } else if kind.is_file() && path.extension().and_then(|x|x.to_str())==Some("json") && !name.to_string_lossy().ends_with(".history.json") {
-            if out.len()>=2048 {return Err("Workspace exceeds 2048 project candidates; choose a narrower directory".into());}
+        } else if kind.is_file() && matches!(path.extension().and_then(|x|x.to_str()),Some("json"|"rs"|"toml")) && !name.to_string_lossy().ends_with(".history.json") {
+            if out.len()>=2048 {return Err("Workspace exceeds 2048 source candidates; choose a narrower directory".into());}
             out.push(path.strip_prefix(root).map_err(|e|e.to_string())?.to_path_buf());
         }
     }
