@@ -8,7 +8,15 @@ impl Workspace {
         let tab=self.tabs.get_mut(self.active).ok_or("Open a Rust source file first")?;
         if tab.source!=tab.saved{return Err("Save or discard existing edits before staging AI code".into());}
         if source.len()>2_097_152||source.trim().is_empty(){return Err("Invalid AI source size".into());}
-        tab.agent_backup=Some(tab.source.clone());tab.source=source;self.status="AI source staged; review and save before building".into();Ok(())
+        if tab.agent_backup.is_none(){tab.agent_backup=Some(tab.source.clone());}tab.source=source;self.status="AI source staged; review and save before building".into();Ok(())
+    }
+    pub fn verify_saved(&self)->Result<(),String>{
+        for tab in &self.tabs{
+            if tab.source!=tab.saved{return Err("Save all Rust source edits before building".into());}
+            let disk=std::fs::read_to_string(&tab.path).map_err(|e|e.to_string())?;
+            if disk!=tab.saved{return Err(format!("Source changed externally: {}",tab.path.display()));}
+        }
+        Ok(())
     }
     pub fn active_path(&self)->Option<&std::path::Path>{self.tabs.get(self.active).map(|t|t.path.as_path())}
     pub fn active_source(&self)->Option<&str>{self.tabs.get(self.active).map(|t|t.source.as_str())}
