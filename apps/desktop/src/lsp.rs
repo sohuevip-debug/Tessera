@@ -51,7 +51,7 @@ mod tests{
 use std::{path::Path,process::{Child,ChildStdin,Command,Stdio},sync::mpsc::{self,Receiver}};
 use serde_json::{Value,json};
 pub struct Diagnostic{pub line:usize,pub column:usize,pub severity:u64,pub message:String}
-pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, next_id:i64, pending:Option<i64>, completion_id:Option<i64>, pub completions:Vec<Value>, completion_context:Option<(String,String,usize)>, pub hover:Option<String>, signature_id:Option<i64>, pub signatures:Vec<String>, definition_id:Option<i64>, pub definitions:Vec<(std::path::PathBuf,usize,usize)>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<Diagnostic>>}
+pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, sync_kind:u64, next_id:i64, pending:Option<i64>, completion_id:Option<i64>, pub completions:Vec<Value>, completion_context:Option<(String,String,usize)>, pub hover:Option<String>, signature_id:Option<i64>, pub signatures:Vec<String>, definition_id:Option<i64>, pub definitions:Vec<(std::path::PathBuf,usize,usize)>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<Diagnostic>>}
 impl Session{
     pub fn start(root:&Path)->Result<Self,String>{
         let root=root.canonicalize().map_err(|e|e.to_string())?;
@@ -64,7 +64,7 @@ impl Session{
             let mut reader=std::io::BufReader::new(output);
             loop{match receive(&mut reader){Ok(Some(v))=>{if tx.send(Ok(v)).is_err(){break;}},Ok(None)=>break,Err(e)=>{let _=tx.send(Err(e));break;}}}
         });
-        let mut session=Self{child,input,events,ready:false,next_id:2,pending:None,completion_id:None,completions:Vec::new(),completion_context:None,hover:None,signature_id:None,signatures:Vec::new(),definition_id:None,definitions:Vec::new(),documents:Default::default(),diagnostics:Default::default()};
+        let mut session=Self{child,input,events,ready:false,sync_kind:0,next_id:2,pending:None,completion_id:None,completions:Vec::new(),completion_context:None,hover:None,signature_id:None,signatures:Vec::new(),definition_id:None,definitions:Vec::new(),documents:Default::default(),diagnostics:Default::default()};
         send(&mut session.input,&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":std::process::id(),"rootUri":uri,"capabilities":{"general":{"positionEncodings":["utf-16"]}},"initializationOptions":{"cargo":{"buildScripts":{"enable":false}},"procMacro":{"enable":false}}}}))?;
         Ok(session)
     }
@@ -79,9 +79,13 @@ impl Session{
             if let Some((version,old))=self.documents.get_mut(&uri){
                 if old!=source{
                     *version+=1;
-                    send(&mut self.input,&json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":*version},"contentChanges":[{"text":source}]}}))?;
+                    if self.sync_kind!=0{
+                        let change=document_change(self.sync_kind,old,source);
+                        send(&mut self.input,&json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":*version},"contentChanges":[change]}}))?;
+                    }
                     *old=source.to_owned();
                     self.diagnostics.remove(&uri);
+                    self.pending=None;self.hover=None;self.signature_id=None;self.signatures.clear();self.definition_id=None;self.definitions.clear();self.completion_id=None;self.completions.clear();self.completion_context=None;
                 }
             }else{
                 send(&mut self.input,&json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"rust","version":1,"text":source}}}))?;
@@ -155,6 +159,8 @@ impl Session{
                 if let Some(e)=v.get("error"){return Err(e.to_string());}
                 if v.get("result").is_none(){return Err("Invalid initialize response".into());}
                 send(&mut self.input,&json!({"jsonrpc":"2.0","method":"initialized","params":{}}))?;
+                let sync=&v["result"]["capabilities"]["textDocumentSync"];
+                self.sync_kind=sync.as_u64().or_else(||sync["change"].as_u64()).unwrap_or(0);
                 self.ready=true;
             }else if self.definition_id.is_some()&&v["id"].as_i64()==self.definition_id&&v.get("method").is_none(){
                 self.definition_id=None;
@@ -264,4 +270,17 @@ pub fn uri_path(uri:&str)->Option<std::path::PathBuf>{
     #[cfg(not(windows))]
     let path=std::path::PathBuf::from(format!("/{s}"));
     if path.is_absolute(){Some(path)}else{None}
+}
+
+fn document_change(kind:u64,old:&str,new:&str)->Value{
+    if kind==2{
+        let (line,character)=position(old,old.chars().count());
+        json!({"range":{"start":{"line":0,"character":0},"end":{"line":line,"character":character}},"text":new})
+    }else{json!({"text":new})}
+}
+#[cfg(test)]
+mod sync_tests{
+    use super::*;
+    #[test]fn incremental_unicode(){let v=document_change(2,"a\n😀","b");assert_eq!(v["range"]["end"],json!({"line":1,"character":2}));assert_eq!(v["text"],"b");}
+    #[test]fn full_sync(){assert_eq!(document_change(1,"a","b"),json!({"text":"b"}));}
 }
