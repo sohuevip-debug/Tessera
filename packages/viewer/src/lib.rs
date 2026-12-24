@@ -55,7 +55,7 @@ impl ViewerState {
         } else if response.dragged_by(egui::PointerButton::Primary) {
             let delta = ui.input(|i| i.pointer.delta());
             self.yaw += delta.x * 0.008;
-            self.pitch = (self.pitch + delta.y * 0.008).clamp(-1.45, 1.45);
+            self.pitch = (self.pitch + delta.y * 0.008).clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
         }
         if response.hovered() {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
@@ -155,6 +155,11 @@ impl ViewerState {
             projection: [2.0*scale/rect.width(),2.0*scale/rect.height(),0.8/diagonal,0.0],
             pan: [2.0*self.pan.x/rect.width(),-2.0*self.pan.y/rect.height(),0.0,0.0],
         } }));
+        // Orientation triad uses the same rotation as GPU rendering and CPU picking.
+        let origin=rect.right_bottom()+Vec2::new(-55.0,-55.0);
+        let mut axes=[([1.0,0.0,0.0],"X",Color32::from_rgb(230,90,90)),([0.0,1.0,0.0],"Y",Color32::from_rgb(90,210,120)),([0.0,0.0,1.0],"Z",Color32::from_rgb(100,150,245))];
+        axes.sort_by(|a,b|self.camera(a.0,[0.0;3])[2].total_cmp(&self.camera(b.0,[0.0;3])[2]));
+        for (axis,label,color) in axes{let c=self.camera(axis,[0.0;3]);let end=origin+Vec2::new(c[0],-c[1])*28.0;painter.line_segment([origin,end],Stroke::new(2.0,color));painter.text(end,egui::Align2::CENTER_CENTER,label,egui::FontId::monospace(11.0),color);}
         painter.text(rect.left_top() + Vec2::new(12.0, 12.0),
             egui::Align2::LEFT_TOP, "Tessera / GPU shaded / mm",
             egui::FontId::monospace(11.0), Color32::from_rgb(174, 186, 200));
