@@ -27,15 +27,21 @@ pub struct Layout {
     pub active_left: usize,
     #[serde(default)]
     pub active_right: usize,
+    #[serde(default = "default_order")]
+    pub tab_order: [usize;3],
 }
+fn default_order()->[usize;3]{[0,1,2]}
 fn default_true()->bool{true}
 impl Default for Layout {
-    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0, source_right:false, project_right:false, agent_left:false, show_source:true, recent_projects:Vec::new(), tabbed_panes:false, active_left:0, active_right:2 } }
+    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0, source_right:false, project_right:false, agent_left:false, show_source:true, recent_projects:Vec::new(), tabbed_panes:false, active_left:0, active_right:2, tab_order:default_order() } }
 }
 pub fn path() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Tessera").join("workbench").join("layout.json")
 }
 impl Layout {
+    pub fn reorder(&mut self,id:usize,target:usize){
+        if let (Some(from),Some(to))=(self.tab_order.iter().position(|x|*x==id),self.tab_order.iter().position(|x|*x==target)){if from<to{self.tab_order[from..=to].rotate_left(1);}else if from>to{self.tab_order[to..=from].rotate_right(1);}}
+    }
     pub fn activate(&mut self,id:usize){
         let right=match id{0=>{self.show_project=true;self.project_right},1=>{self.show_source=true;self.source_right},2=>{self.show_agent=true;!self.agent_left},_=>return};
         if right{self.active_right=id;}else{self.active_left=id;}
@@ -46,6 +52,7 @@ impl Layout {
     pub fn groups(&self)->[Vec<usize>;2]{
         let mut groups=[Vec::new(),Vec::new()];
         for (id,visible,right) in [(0,self.show_project,self.project_right),(1,self.show_source,self.source_right),(2,self.show_agent,!self.agent_left)]{if visible{groups[right as usize].push(id);}}
+        for group in &mut groups{group.sort_by_key(|id|self.tab_order.iter().position(|x|x==id).unwrap_or(3));}
         groups
     }
     pub fn active_panes(&self)->[bool;3]{
@@ -77,6 +84,7 @@ impl Layout {
             if !width.is_finite() { return Err("Invalid pane width".into()); }
             *width = width.clamp(120.0,1200.0);
         }
+        let mut order=v.tab_order;order.sort();if order!=default_order(){return Err("Invalid tab order".into());}
         v.recent_projects.truncate(12);
         Ok(v)
     }
@@ -99,6 +107,7 @@ impl Layout {
 mod tests {
     use super::*;
     #[test] fn docking_activates_destination(){let mut v=Layout::default();v.tabbed_panes=true;v.dock(1,true);assert_eq!(v.active_panes(),[true,true,false]);v.activate(2);assert_eq!(v.active_panes(),[true,false,true]);}
+    #[test] fn tab_reorder(){let mut v=Layout::default();v.reorder(1,0);assert_eq!(v.groups()[0],vec![1,0]);let decoded=Layout::decode(&serde_json::to_vec(&v).unwrap()).unwrap();assert_eq!(decoded.tab_order,[1,0,2]);}
     #[test] fn grouped_tabs(){let mut v=Layout::default();v.tabbed_panes=true;v.active_left=1;assert_eq!(v.active_panes(),[false,true,true]);v.show_source=false;assert_eq!(v.active_panes(),[true,false,true]);}
     #[test] fn viewport_budget(){let v=Layout::default();let w=v.fitted_widths(950.0);assert!(w.iter().sum::<f32>()<=630.01);}
     #[test] fn hidden_panes_use_no_budget(){let mut v=Layout::default();v.show_agent=false;assert_eq!(v.fitted_widths(1440.0)[2],0.0);}
