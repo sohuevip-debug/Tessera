@@ -6,7 +6,24 @@ pub struct Location {pub path:PathBuf,pub line:usize,pub column:usize,pub level:
 pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>, logs:Vec<String>, log_rx:Option<Receiver<String>>, locations:Vec<Location>, jump:Option<Location>,failed:bool,diagnostic_filter:usize}
 impl Build{
     pub fn failed(&self)->bool{self.failed}
-    pub fn diagnostic_context(&self)->String{let mut lines=Vec::new();let mut size=0;for line in self.logs.iter().rev(){if size+line.len()+1>16000{if lines.is_empty(){let mut start=line.len().saturating_sub(15999);while !line.is_char_boundary(start){start+=1;}lines.push(&line[start..]);}break;}size+=line.len()+1;lines.push(line.as_str());}lines.reverse();lines.join("\n")}
+    pub fn diagnostic_context(&self)->String{
+        let mut context=String::new();
+        for location in self.locations.iter().filter(|l|l.level=="error").chain(self.locations.iter().filter(|l|l.level=="warning")){
+            let line=format!("{} {} {}:{}:{}: {}\n",location.level,location.code,location.path.display(),location.line,location.column,location.message);
+            if context.len()+line.len()>8000{break;}
+            context.push_str(&line);
+        }
+        let remaining=16000usize.saturating_sub(context.len());
+        let mut lines=Vec::new();let mut size=0;
+        for line in self.logs.iter().rev(){
+            if size+line.len()+1>remaining{
+                if lines.is_empty()&&remaining>1{let mut start=line.len().saturating_sub(remaining-1);while !line.is_char_boundary(start){start+=1;}lines.push(&line[start..]);}
+                break;
+            }
+            size+=line.len()+1;lines.push(line.as_str());
+        }
+        lines.reverse();context.push_str(&lines.join("\n"));context
+    }
     pub fn start(&mut self,dirty:bool)->Result<(),String>{
         if self.running()||dirty||!self.trusted{return Err("Build requires saved source, explicit trust and an idle worker".into());}
         let manifest=PathBuf::from(&self.manifest);let package=self.package.clone();
@@ -139,6 +156,13 @@ mod tests {
         let input=serde_json::json!({"reason":"compiler-message","message":{"level":"error","message":"bad type","code":{"code":"E0308"},"spans":[{"is_primary":true,"file_name":"src/main.rs","line_start":4,"column_start":2}]}}).to_string();
         read_logs(input.as_bytes(),tx,true);
         let raw=rx.recv().unwrap();let v:serde_json::Value=serde_json::from_str(raw.strip_prefix('\u{1e}').unwrap()).unwrap();assert_eq!(v["level"],"error");assert_eq!(v["code"],"E0308");
+    }
+    #[test]
+    fn diagnostic_context_prioritizes_errors(){
+        let mut build=Build::default();
+        build.locations.push(Location{path:PathBuf::from("src/main.rs"),line:4,column:2,level:"error".into(),message:"bad type".into(),code:"E0308".into()});
+        build.logs.push("x".repeat(20000));
+        let context=build.diagnostic_context();assert!(context.starts_with("error E0308"));assert!(context.len()<=16000);
     }
     #[test]
     fn oversized_unicode_diagnostic_is_bounded() {
