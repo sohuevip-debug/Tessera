@@ -1,9 +1,9 @@
 //! Explicitly trusted Cargo project build. Not a security sandbox.
 use std::{path::PathBuf, sync::mpsc::{self,Receiver},process::{Command,Stdio},time::{Instant,Duration}};
 #[derive(Clone)]
-pub struct Location {pub path:PathBuf,pub line:usize,pub column:usize}
+pub struct Location {pub path:PathBuf,pub line:usize,pub column:usize,pub level:String,pub message:String,pub code:String}
 #[derive(Default)]
-pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>, logs:Vec<String>, log_rx:Option<Receiver<String>>, locations:Vec<Location>, jump:Option<Location>,failed:bool}
+pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>, logs:Vec<String>, log_rx:Option<Receiver<String>>, locations:Vec<Location>, jump:Option<Location>,failed:bool,diagnostic_filter:usize}
 impl Build{
     pub fn failed(&self)->bool{self.failed}
     pub fn diagnostic_context(&self)->String{let mut lines=Vec::new();let mut size=0;for line in self.logs.iter().rev(){if size+line.len()+1>16000{if lines.is_empty(){let mut start=line.len().saturating_sub(15999);while !line.is_char_boundary(start){start+=1;}lines.push(&line[start..]);}break;}size+=line.len()+1;lines.push(line.as_str());}lines.reverse();lines.join("\n")}
@@ -19,7 +19,7 @@ impl Build{
         let finished=match self.receiver.as_ref()?.try_recv(){Ok(r)=>Some(r),Err(mpsc::TryRecvError::Empty)=>None,Err(mpsc::TryRecvError::Disconnected)=>Some(Err("Native build worker stopped".into()))};
         if let Some(rx)=&self.log_rx {
             for line in rx.try_iter().take(if finished.is_some(){usize::MAX}else{256}){
-                if let Some(raw)=line.strip_prefix("\u{1e}") {if let Ok(v)=serde_json::from_str::<serde_json::Value>(raw){if let (Some(path),Some(row),Some(col))=(v["path"].as_str(),v["line"].as_u64(),v["column"].as_u64()){if self.locations.len()<1000{self.locations.push(Location{path:PathBuf::from(path),line:row as usize,column:col as usize});}}}}else{self.logs.push(line);}
+                if let Some(raw)=line.strip_prefix("\u{1e}") {if let Ok(v)=serde_json::from_str::<serde_json::Value>(raw){if let (Some(path),Some(row),Some(col))=(v["path"].as_str(),v["line"].as_u64(),v["column"].as_u64()){if self.locations.len()<1000{self.locations.push(Location{path:PathBuf::from(path),line:row as usize,column:col as usize,level:v["level"].as_str().unwrap_or("note").to_owned(),message:v["message"].as_str().unwrap_or("").to_owned(),code:v["code"].as_str().unwrap_or("").to_owned()});}}}}else{self.logs.push(line);}
             }
             if self.logs.len()>1000 {self.logs.drain(..self.logs.len()-1000);}
         }
@@ -41,11 +41,17 @@ impl Build{
         if dirty{ui.label("Save all Rust source edits before building.");}
         if self.running(){ui.spinner();ui.label("Building native model…");}
         ui.collapsing("Build diagnostics",|ui|{
+            let errors=self.locations.iter().filter(|l|l.level=="error").count();let warnings=self.locations.iter().filter(|l|l.level=="warning").count();
+            ui.label(format!("{errors} error locations · {warnings} warning locations"));
+            ui.horizontal_wrapped(|ui|{ui.selectable_value(&mut self.diagnostic_filter,0,"All");ui.selectable_value(&mut self.diagnostic_filter,1,"Errors");ui.selectable_value(&mut self.diagnostic_filter,2,"Warnings");});
             egui::ScrollArea::vertical().max_height(220.).stick_to_bottom(true).show(ui,|ui|{
                 for location in &self.locations {
+                    if (self.diagnostic_filter==1&&location.level!="error")||(self.diagnostic_filter==2&&location.level!="warning"){continue;}
+                    let color=match location.level.as_str(){"error"=>egui::Color32::from_rgb(230,90,90),"warning"=>egui::Color32::from_rgb(220,170,65),_=>ui.visuals().text_color()};
+                    ui.colored_label(color,format!("{} {}: {}",location.level,location.code,location.message));
                     if ui.link(format!("{}:{}:{}",location.path.display(),location.line,location.column)).clicked(){self.jump=Some(location.clone());}
                 }
-                for line in &self.logs {ui.monospace(line);}
+                if self.diagnostic_filter==0{for line in &self.logs {ui.monospace(line);}}
             });
         });
     }
@@ -99,7 +105,7 @@ fn read_logs(reader:impl std::io::Read,tx:mpsc::Sender<String>,json:bool){
                     if let Some(spans)=message["spans"].as_array(){
                         for span in spans.iter().filter(|s|s["is_primary"]==true){
                             if let Some(file)=span["file_name"].as_str(){
-                                let payload=serde_json::json!({"path":file,"line":span["line_start"],"column":span["column_start"]});
+                                let payload=serde_json::json!({"path":file,"line":span["line_start"],"column":span["column_start"],"level":message["level"],"message":message["message"],"code":message["code"]["code"]});
                                 if tx.send(format!("\u{1e}{payload}")).is_err(){return;}
                             }
                         }
@@ -126,6 +132,13 @@ mod tests {
         assert!(build.poll().unwrap().is_err());
         assert!(build.failed());
         assert!(build.diagnostic_context().contains("missing manifest"));
+    }
+    #[test]
+    fn structured_diagnostic_preserves_severity_and_code(){
+        let (tx,rx)=mpsc::channel();
+        let input=serde_json::json!({"reason":"compiler-message","message":{"level":"error","message":"bad type","code":{"code":"E0308"},"spans":[{"is_primary":true,"file_name":"src/main.rs","line_start":4,"column_start":2}]}}).to_string();
+        read_logs(input.as_bytes(),tx,true);
+        let raw=rx.recv().unwrap();let v:serde_json::Value=serde_json::from_str(raw.strip_prefix('\u{1e}').unwrap()).unwrap();assert_eq!(v["level"],"error");assert_eq!(v["code"],"E0308");
     }
     #[test]
     fn oversized_unicode_diagnostic_is_bounded() {
