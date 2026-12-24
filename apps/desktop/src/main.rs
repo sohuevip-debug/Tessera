@@ -6,7 +6,10 @@ use tessera_project::Project;
 use tessera_runtime::{DocumentRuntime, EvaluationStatus};
 use tessera_viewer::ViewerState;
 
+mod theme;
+
 struct TesseraApp {
+    dark: bool,
     project: Project,
     source: String,
     project_path: String,
@@ -19,10 +22,11 @@ struct TesseraApp {
 
 impl TesseraApp {
     fn new(ctx: &eframe::CreationContext<'_>) -> Self {
-        ctx.egui_ctx.set_visuals(egui::Visuals::dark());
+        theme::apply(&ctx.egui_ctx, true);
         let project = Project::default();
         let source = project.to_json().expect("valid built-in project");
         let mut app = Self {
+            dark: true,
             project,
             source,
             project_path: "tessera-project.json".into(),
@@ -101,6 +105,7 @@ impl eframe::App for TesseraApp {
                 if ui.button("Fit").clicked() { self.viewer.reset(); }
                 ui.separator();
                 ui.checkbox(&mut self.viewer.show_edges, "Edges");
+                if ui.checkbox(&mut self.dark, "Dark").changed() { theme::apply(ctx, self.dark); }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(RichText::new("cadrum / OCCT 8.0.2  •  wgpu").small().color(Color32::GRAY));
                 });

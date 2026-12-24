@@ -7,12 +7,13 @@ pub struct ViewerState {
     pub yaw: f32,
     pub pitch: f32,
     pub zoom: f32,
+    pub pan: Vec2,
     pub show_edges: bool,
 }
 
 impl Default for ViewerState {
     fn default() -> Self {
-        Self { yaw: 0.72, pitch: 0.50, zoom: 1.0, show_edges: true }
+        Self { yaw: -std::f32::consts::FRAC_PI_4, pitch: std::f32::consts::FRAC_PI_6, zoom: 1.0, pan: Vec2::ZERO, show_edges: true }
     }
 }
 
@@ -30,7 +31,7 @@ impl ViewerState {
 
     fn on_screen(&self, p: [f32; 3], center: [f32; 3], rect: Rect, scale: f32) -> Pos2 {
         let c = self.camera(p, center);
-        Pos2::new(rect.center().x + c[0] * scale, rect.center().y - c[1] * scale)
+        Pos2::new(rect.center().x + self.pan.x + c[0] * scale, rect.center().y + self.pan.y - c[1] * scale)
     }
 
     pub fn show(&mut self, ui: &mut Ui, mesh: Option<&PreviewMesh>) {
@@ -38,8 +39,10 @@ impl ViewerState {
         let (rect, response) = ui.allocate_exact_size(size, Sense::drag());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_rgb(29, 34, 43));
-        if response.dragged() {
-            let delta = response.drag_delta();
+        if response.dragged_by(egui::PointerButton::Middle) || response.dragged_by(egui::PointerButton::Secondary) {
+            self.pan += ui.input(|i| i.pointer.delta());
+        } else if response.dragged_by(egui::PointerButton::Primary) {
+            let delta = ui.input(|i| i.pointer.delta());
             self.yaw += delta.x * 0.008;
             self.pitch = (self.pitch + delta.y * 0.008).clamp(-1.45, 1.45);
         }
@@ -70,7 +73,7 @@ impl ViewerState {
             (low[2] + high[2]) * 0.5,
         ];
         let diagonal = ((high[0]-low[0]).powi(2)+(high[1]-low[1]).powi(2)+(high[2]-low[2]).powi(2)).sqrt().max(1.0);
-        let scale = rect.width().min(rect.height()) * 0.65 * self.zoom / diagonal;
+        let scale = rect.width().min(rect.height()) * 0.8 * self.zoom / diagonal;
 
         // Finite orthographic helper grid on the z=0 reference plane.
         let extent = diagonal.max(20.0);
@@ -126,7 +129,7 @@ impl ViewerState {
             egui::Align2::LEFT_TOP, "Tessera / shaded preview / mm",
             egui::FontId::monospace(11.0), Color32::from_rgb(174, 186, 200));
         painter.text(rect.left_bottom() + Vec2::new(12.0, -12.0),
-            egui::Align2::LEFT_BOTTOM, "Drag: orbit  |  Wheel: zoom",
+            egui::Align2::LEFT_BOTTOM, "Left: orbit | Middle/right: pan | Wheel: zoom",
             egui::FontId::monospace(10.0), Color32::from_rgb(149, 159, 173));
     }
 }
