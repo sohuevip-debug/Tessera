@@ -305,8 +305,8 @@ impl eframe::App for TesseraApp {
         let mut fitted=self.layout.clone();
         fitted.show_project=self.show_project;fitted.show_agent=self.show_agent;fitted.source_width=self.source_width;
         let pane_widths=fitted.fitted_widths(ctx.content_rect().width());
-        if self.show_project { (if self.layout.project_right{egui::SidePanel::right("tessera-project-right")}else{egui::SidePanel::left("tessera-project")}).resizable(true).default_width(pane_widths[0]).max_width(pane_widths[0].max(120.0)).show(ctx, |ui| {
-            self.layout.project_width = ui.max_rect().width();
+        if self.show_project { (if self.layout.project_right{egui::SidePanel::right("tessera-project-right")}else{egui::SidePanel::left("tessera-project")}).resizable(true).default_width(pane_widths[0]).min_width(120.0).max_width((ctx.content_rect().width()-320.0-pane_widths[1]-pane_widths[2]).max(120.0)).show(ctx, |ui| {
+            if pane_widths[0]>=fitted.project_width-1.0 {self.layout.project_width = ui.max_rect().width();}
             ui.horizontal(|ui|{
                 let handle=ui.add(egui::Label::new("⠿ Project").sense(egui::Sense::drag()));
                 if handle.drag_stopped(){
@@ -413,8 +413,8 @@ impl eframe::App for TesseraApp {
             ui.label(RichText::new("Docking parity pending; build history enabled").weak().small());
         });
         }
-        if self.show_agent { (if self.layout.agent_left{egui::SidePanel::left("tessera-agent-left")}else{egui::SidePanel::right("tessera-agent")}).resizable(true).default_width(pane_widths[2]).max_width(pane_widths[2].max(120.0)).show(ctx, |ui| {
-            self.layout.agent_width = ui.max_rect().width();
+        if self.show_agent { (if self.layout.agent_left{egui::SidePanel::left("tessera-agent-left")}else{egui::SidePanel::right("tessera-agent")}).resizable(true).default_width(pane_widths[2]).min_width(120.0).max_width((ctx.content_rect().width()-320.0-pane_widths[0]-pane_widths[1]).max(120.0)).show(ctx, |ui| {
+            if pane_widths[2]>=fitted.agent_width-1.0 {self.layout.agent_width = ui.max_rect().width();}
             ui.horizontal(|ui|{
                 let handle=ui.add(egui::Label::new("⠿ AI Assistant").sense(egui::Sense::drag()));
                 if handle.drag_stopped(){
@@ -451,7 +451,7 @@ impl eframe::App for TesseraApp {
         }
         if self.layout.show_source {
         let panel=if self.layout.source_right{egui::SidePanel::right("tessera-source-right")}else{egui::SidePanel::left("tessera-source")};
-        panel.resizable(true).default_width(pane_widths[1]).min_width(120.0).max_width(pane_widths[1].max(120.0)).show(ctx, |ui| {
+        panel.resizable(true).default_width(pane_widths[1]).min_width(120.0).max_width((ctx.content_rect().width()-320.0-pane_widths[0]-pane_widths[2]).max(120.0)).show(ctx, |ui| {
                 ui.horizontal(|ui|{
                     let handle=ui.add(egui::Label::new("⠿ Model source").sense(egui::Sense::drag()));
                     if handle.drag_stopped(){
@@ -472,7 +472,7 @@ impl eframe::App for TesseraApp {
                 });
                 if self.show_rust { self.rust_editor.show(ui); }
                 else { editor::show(ui, &mut self.source); }
-                self.source_width = ui.max_rect().width();
+                if pane_widths[1]>=fitted.source_width-1.0 {self.source_width = ui.max_rect().width();}
         });
         }
         egui::CentralPanel::default().show(ctx, |ui| {
