@@ -1,6 +1,6 @@
-struct Out { @builtin(position) position: vec4<f32>, @location(0) normal: vec3<f32> }
-@vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>) -> Out {
-    return Out(vec4<f32>(p,1.0),n);
+struct Out { @builtin(position) position: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) selected: f32 }
+@vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) selected: f32) -> Out {
+    return Out(vec4<f32>(p,1.0),n,selected);
 }
 // GGX microfacet BRDF with Schlick Fresnel and Smith visibility.
 // Analytic studio ambient approximation, not HDR environment IBL.
@@ -29,6 +29,6 @@ fn beauty(n0: vec3<f32>) -> vec3<f32> {
     let radiance = ambient+(diffuse+specular)*nl*2.5;
     return clamp(radiance,vec3<f32>(0.0),vec3<f32>(1.0));
 }
-@fragment fn shade_linear(in: Out) -> @location(0) vec4<f32> { return vec4<f32>(beauty(in.normal),1.0); }
-@fragment fn shade_gamma(in: Out) -> @location(0) vec4<f32> { return vec4<f32>(pow(beauty(in.normal),vec3<f32>(1.0/2.2)),1.0); }
+@fragment fn shade_linear(input: Out) -> @location(0) vec4<f32> { return vec4<f32>(mix(beauty(input.normal),vec3<f32>(0.1,0.65,0.65),input.selected*0.65),1.0); }
+@fragment fn shade_gamma(input: Out) -> @location(0) vec4<f32> { return vec4<f32>(pow(mix(beauty(input.normal),vec3<f32>(0.1,0.65,0.65),input.selected*0.65),vec3<f32>(1.0/2.2)),1.0); }
 @fragment fn edge() -> @location(0) vec4<f32> { return vec4<f32>(0.12,0.15,0.19,1.0); }

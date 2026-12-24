@@ -3,7 +3,7 @@ use eframe::egui_wgpu::{self, wgpu};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct Vertex { pub position: [f32;3], pub normal: [f32;3] }
+pub struct Vertex { pub position: [f32;3], pub normal: [f32;3], pub selected: f32 }
 pub struct Draw { pub vertices: Vec<Vertex>, pub edges: Vec<Vertex> }
 struct Resources { solid: wgpu::RenderPipeline, edge: wgpu::RenderPipeline, vertices: Option<wgpu::Buffer>, edges: Option<wgpu::Buffer>, counts: [u32;2], capacities: [u64;2] }
 pub fn initialize(state: &egui_wgpu::RenderState) {
@@ -12,7 +12,7 @@ pub fn initialize(state: &egui_wgpu::RenderState) {
     let pipeline = |edge: bool| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(if edge {"CAD edges"} else {"CAD solid"}),
         layout: None,
-        vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 24, step_mode: wgpu::VertexStepMode::Vertex, attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3] })], compilation_options: Default::default() },
+        vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 28, step_mode: wgpu::VertexStepMode::Vertex, attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32] })], compilation_options: Default::default() },
         primitive: wgpu::PrimitiveState { topology: if edge {wgpu::PrimitiveTopology::LineList} else {wgpu::PrimitiveTopology::TriangleList}, ..Default::default() },
         depth_stencil: Some(wgpu::DepthStencilState { format: wgpu::TextureFormat::Depth32Float, depth_write_enabled: Some(!edge), depth_compare: Some(wgpu::CompareFunction::LessEqual), stencil: Default::default(), bias: Default::default() }),
         multisample: wgpu::MultisampleState { count: 4, ..Default::default() },

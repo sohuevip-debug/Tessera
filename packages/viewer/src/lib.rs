@@ -10,16 +10,21 @@ pub struct ViewerState {
     pub zoom: f32,
     pub pan: Vec2,
     pub show_edges: bool,
+    pub selected_face: Option<u64>,
 }
 
 impl Default for ViewerState {
     fn default() -> Self {
-        Self { yaw: -std::f32::consts::FRAC_PI_4, pitch: std::f32::consts::FRAC_PI_6, zoom: 1.0, pan: Vec2::ZERO, show_edges: true }
+        Self { yaw: -std::f32::consts::FRAC_PI_4, pitch: std::f32::consts::FRAC_PI_6, zoom: 1.0, pan: Vec2::ZERO, show_edges: true, selected_face: None }
     }
 }
 
 impl ViewerState {
     pub fn reset(&mut self) { *self = Self::default(); }
+
+    pub fn standard_view(&mut self, yaw: f32, pitch: f32) {
+        self.yaw = yaw; self.pitch = pitch; self.pan = Vec2::ZERO; self.zoom = 1.0;
+    }
 
     fn camera(&self, p: [f32; 3], center: [f32; 3]) -> [f32; 3] {
         let [x, y, z] = [p[0] - center[0], p[1] - center[1], p[2] - center[2]];
@@ -37,7 +42,7 @@ impl ViewerState {
 
     pub fn show(&mut self, ui: &mut Ui, mesh: Option<&PreviewMesh>) {
         let size = ui.available_size().max(Vec2::new(200.0, 180.0));
-        let (rect, response) = ui.allocate_exact_size(size, Sense::drag());
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, Color32::from_rgb(29, 34, 43));
         if response.dragged_by(egui::PointerButton::Middle) || response.dragged_by(egui::PointerButton::Secondary) {
@@ -74,7 +79,27 @@ impl ViewerState {
             (low[2] + high[2]) * 0.5,
         ];
         let diagonal = ((high[0]-low[0]).powi(2)+(high[1]-low[1]).powi(2)+(high[2]-low[2]).powi(2)).sqrt().max(1.0);
-        let scale = rect.width().min(rect.height()) * 0.8 * self.zoom / diagonal;
+        let mut half = [0.0_f32;2];
+        for x in [low[0],high[0]] { for y in [low[1],high[1]] { for z in [low[2],high[2]] {
+            let p = self.camera([x,y,z],center);
+            half[0] = half[0].max(p[0].abs());
+            half[1] = half[1].max(p[1].abs());
+        }}}
+        let scale = (rect.width()*0.4/half[0].max(0.0001)).min(rect.height()*0.4/half[1].max(0.0001))*self.zoom;
+        if response.clicked_by(egui::PointerButton::Primary) {
+            self.selected_face = response.interact_pointer_pos().and_then(|point| {
+                let mut best: Option<(f32,u64)> = None;
+                for (face, tri) in mesh.face_ids.iter().zip(mesh.indices.chunks_exact(3)) {
+                    let p = [mesh.vertices[tri[0] as usize],mesh.vertices[tri[1] as usize],mesh.vertices[tri[2] as usize]];
+                    let q = p.map(|p| self.on_screen(p,center,rect,scale));
+                    if let Some(weights) = barycentric(point,q) {
+                        let depth = (0..3).map(|i| weights[i]*self.camera(p[i],center)[2]).sum::<f32>();
+                        if best.is_none_or(|(z,_)| depth > z) { best = Some((depth,*face)); }
+                    }
+                }
+                best.map(|(_,id)| id)
+            });
+        }
 
         // Finite orthographic helper grid on the z=0 reference plane.
         let extent = diagonal.max(20.0);
@@ -90,7 +115,7 @@ impl ViewerState {
         }
 
         let mut vertices = Vec::with_capacity(mesh.indices.len());
-        for &i in &mesh.indices {
+        for (triangle, &i) in mesh.indices.iter().enumerate() {
             let p = mesh.vertices[i as usize];
             let n = mesh.normals[i as usize];
             let screen = self.on_screen(p, center, rect, scale);
@@ -98,6 +123,7 @@ impl ViewerState {
             vertices.push(gpu::Vertex {
                 position: [(screen.x-rect.center().x)*2.0/rect.width(), (rect.center().y-screen.y)*2.0/rect.height(), (0.5-z/diagonal*0.8).clamp(0.01,0.99)],
                 normal: self.camera(n, [0.0;3]),
+                selected: if self.selected_face == mesh.face_ids.get(triangle/3).copied() { 1.0 } else { 0.0 },
             });
         }
         let mut edges = Vec::new();
@@ -107,7 +133,7 @@ impl ViewerState {
                     for p in [*a,*b] {
                         let screen = self.on_screen(p, center, rect, scale);
                         let z = self.camera(p, center)[2];
-                        edges.push(gpu::Vertex { position: [(screen.x-rect.center().x)*2.0/rect.width(), (rect.center().y-screen.y)*2.0/rect.height(), (0.5-z/diagonal*0.8-0.0001).clamp(0.0,0.99)], normal: [0.0;3] });
+                        edges.push(gpu::Vertex { position: [(screen.x-rect.center().x)*2.0/rect.width(), (rect.center().y-screen.y)*2.0/rect.height(), (0.5-z/diagonal*0.8-0.0001).clamp(0.0,0.99)], normal: [0.0;3], selected: 0.0 });
                     }
                 }
             }
@@ -122,9 +148,24 @@ impl ViewerState {
     }
 }
 
+fn barycentric(p: Pos2, q: [Pos2;3]) -> Option<[f32;3]> {
+    let a=q[1]-q[0]; let b=q[2]-q[0]; let c=p-q[0];
+    let det=a.x*b.y-a.y*b.x;
+    if det.abs()<1e-8 { return None; }
+    let u=(c.x*b.y-c.y*b.x)/det;
+    let v=(a.x*c.y-a.y*c.x)/det;
+    let w=1.0-u-v;
+    if u>=0.0 && v>=0.0 && w>=0.0 { Some([w,u,v]) } else { None }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pick_triangle() {
+        let q=[Pos2::new(0.0,0.0),Pos2::new(2.0,0.0),Pos2::new(0.0,2.0)];
+        assert!(barycentric(Pos2::new(0.5,0.5),q).is_some());
+        assert!(barycentric(Pos2::new(2.0,2.0),q).is_none());
+    }
     #[test]
     fn camera_projection_is_finite() {
         let v = ViewerState::default();

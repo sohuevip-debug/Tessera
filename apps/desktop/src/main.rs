@@ -54,6 +54,7 @@ impl TesseraApp {
         match Project::from_json(&self.source) {
             Ok(project) => {
                 self.project = project;
+                self.viewer.selected_face = None;
                 match self.runtime.evaluate(&self.project.model) {
                     Ok(()) => {
                         self.evaluated_source = self.source.clone();
@@ -114,6 +115,11 @@ impl eframe::App for TesseraApp {
                 if ui.add_enabled(self.runtime.status == EvaluationStatus::Ready && self.source == self.evaluated_source,
                     egui::Button::new("Export STEP")).clicked() { self.export(); }
                 if ui.button("Fit").clicked() { self.viewer.reset(); }
+                ui.menu_button("View", |ui| {
+                    for (name,yaw,pitch) in [("Front",0.0,0.0),("Right",std::f32::consts::FRAC_PI_2,0.0),("Top",0.0,std::f32::consts::FRAC_PI_2),("Isometric",-std::f32::consts::FRAC_PI_4,std::f32::consts::FRAC_PI_6)] {
+                        if ui.button(name).clicked() { self.viewer.standard_view(yaw,pitch); ui.close(); }
+                    }
+                });
                 ui.separator();
                 ui.checkbox(&mut self.viewer.show_edges, "Edges");
                 ui.checkbox(&mut self.show_project, "Project");
@@ -181,6 +187,7 @@ impl eframe::App for TesseraApp {
         });
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading("3D View");
+            if let Some(id) = self.viewer.selected_face { ui.label(format!("Selected B-Rep face: {id}")); }
             ui.label(RichText::new("Native mesh preview • actual cadrum B-Rep geometry").weak().small());
             ui.separator();
             self.viewer.show(ui, self.runtime.artifact.as_ref());
