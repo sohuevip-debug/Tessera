@@ -50,7 +50,8 @@ mod tests{
 
 use std::{path::Path,process::{Child,ChildStdin,Command,Stdio},sync::mpsc::{self,Receiver}};
 use serde_json::{Value,json};
-pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, next_id:i64, pending:Option<i64>, completion_id:Option<i64>, pub completions:Vec<Value>, completion_context:Option<(String,String,usize)>, pub hover:Option<String>, signature_id:Option<i64>, pub signatures:Vec<String>, definition_id:Option<i64>, pub definitions:Vec<(std::path::PathBuf,usize,usize)>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<String>>}
+pub struct Diagnostic{pub line:usize,pub column:usize,pub severity:u64,pub message:String}
+pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, next_id:i64, pending:Option<i64>, completion_id:Option<i64>, pub completions:Vec<Value>, completion_context:Option<(String,String,usize)>, pub hover:Option<String>, signature_id:Option<i64>, pub signatures:Vec<String>, definition_id:Option<i64>, pub definitions:Vec<(std::path::PathBuf,usize,usize)>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<Diagnostic>>}
 impl Session{
     pub fn start(root:&Path)->Result<Self,String>{
         let root=root.canonicalize().map_err(|e|e.to_string())?;
@@ -192,7 +193,12 @@ impl Session{
             }else if v["method"]=="textDocument/publishDiagnostics"{
                 if let Some(uri)=v["params"]["uri"].as_str(){
                     if self.documents.get(uri).is_some_and(|(version,_)|v["params"]["version"].as_i64().is_none_or(|n|n==*version)){
-                        let entries=v["params"]["diagnostics"].as_array().map(|items|items.iter().take(200).map(|item|format!("{}:{} {}",item["range"]["start"]["line"].as_u64().unwrap_or(0)+1,item["range"]["start"]["character"].as_u64().unwrap_or(0)+1,item["message"].as_str().unwrap_or("Diagnostic"))).collect()).unwrap_or_default();
+                        let entries=v["params"]["diagnostics"].as_array().map(|items|items.iter().take(200).filter_map(|item|Some(Diagnostic{
+                            line:usize::try_from(item["range"]["start"]["line"].as_u64()?).ok()?,
+                            column:usize::try_from(item["range"]["start"]["character"].as_u64()?).ok()?,
+                            severity:item["severity"].as_u64().unwrap_or(3),
+                            message:item["message"].as_str().unwrap_or("Diagnostic").chars().take(4000).collect()
+                        })).collect()).unwrap_or_default();
                         self.diagnostics.insert(uri.to_owned(),entries);
                     }
                 }
@@ -242,7 +248,7 @@ fn apply_edits(source:&str,edits:&[&Value])->Result<String,String>{
 #[cfg(test)]
 mod edit_tests{use super::*;#[test]fn unicode_edit(){let e=json!({"range":{"start":{"line":0,"character":1},"end":{"line":0,"character":3}},"newText":"x"});assert_eq!(apply_edits("a😀b",&[&e]).unwrap(),"axb");}}
 
-fn uri_path(uri:&str)->Option<std::path::PathBuf>{
+pub fn uri_path(uri:&str)->Option<std::path::PathBuf>{
     let raw=uri.strip_prefix("file:///")?;
     let mut bytes=Vec::new();let mut i=0;let b=raw.as_bytes();
     while i<b.len(){

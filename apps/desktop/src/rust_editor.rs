@@ -121,10 +121,21 @@ impl Workspace {
             });}
             if !session.signatures.is_empty(){ui.collapsing("Function signatures",|ui|{for signature in &session.signatures{ui.monospace(signature);}});}
             if let Some(doc)=&session.hover{ui.collapsing("Rust documentation",|ui|{egui::ScrollArea::vertical().max_height(220.).show(ui,|ui|{ui.label(doc);});});}
-            ui.collapsing("Language diagnostics",|ui|{
+            let errors=session.diagnostics.values().flatten().filter(|d|d.severity==1).count();
+            let warnings=session.diagnostics.values().flatten().filter(|d|d.severity==2).count();
+            ui.collapsing(format!("Language diagnostics — {errors} errors, {warnings} warnings"),|ui|{
                 egui::ScrollArea::vertical().max_height(180.).show(ui,|ui|{
                     for (uri,items) in &session.diagnostics{
-                        if !items.is_empty(){ui.label(uri);for item in items{ui.label(item);}}
+                        if !items.is_empty(){
+                            ui.label(uri);
+                            for item in items{
+                                let (kind,color)=match item.severity{1=>("Error",egui::Color32::LIGHT_RED),2=>("Warning",egui::Color32::from_rgb(210,150,50)),_=>("Info",ui.visuals().text_color())};
+                                let label=egui::RichText::new(format!("{kind} {}:{} {}",item.line.saturating_add(1),item.column.saturating_add(1),item.message)).color(color);
+                                if ui.selectable_label(false,label).clicked(){
+                                    if let Some(path)=crate::lsp::uri_path(uri){definition_jump=Some((path,item.line,item.column));}
+                                }
+                            }
+                        }
                     }
                 });
             });
