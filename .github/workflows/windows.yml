@@ -9,7 +9,7 @@ on:
 jobs:
   verify:
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - name: Checkout SHA-256 repository
         shell: pwsh
@@ -30,6 +30,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Restore native OCCT cache
+        uses: actions/cache@v4
+        with:
+          path: target/occt-8_0_2_rev1-x86_64_pc_windows_msvc_MD
+          key: windows-occt-8.0.2-rev1-cadrum-b5cf04cd-source-v1
       - name: Format
         run: cargo fmt --all
         # Bootstrap formatting is applied before compilation; enforce check after formatting is committed.
