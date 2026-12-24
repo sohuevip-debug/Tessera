@@ -2,13 +2,14 @@
 use std::path::{Path,PathBuf};
 pub struct WorkspaceFiles {
     pub root_text:String,
+    pub filter:String,
     pub entries:Vec<PathBuf>,
     pub selected:Option<PathBuf>,
     pub error:Option<String>,
     root:Option<PathBuf>,
 }
 impl Default for WorkspaceFiles {
-    fn default()->Self {Self{root_text:".".into(),entries:vec![],selected:None,error:None,root:None}}
+    fn default()->Self {Self{root_text:".".into(),filter:String::new(),entries:vec![],selected:None,error:None,root:None}}
 }
 impl WorkspaceFiles {
     pub fn scan(&mut self) {
@@ -56,4 +57,23 @@ fn collect(root:&Path,dir:&Path,depth:usize,out:&mut Vec<PathBuf>)->Result<(),St
         }
     }
     Ok(())
+}
+
+#[derive(Default)]
+struct Directory { folders:std::collections::BTreeMap<String,Directory>, files:Vec<PathBuf> }
+impl Directory {
+    fn insert(&mut self,path:&Path){let mut node=self; if let Some(parent)=path.parent(){for part in parent.components(){node=node.folders.entry(part.as_os_str().to_string_lossy().into_owned()).or_default();}}node.files.push(path.to_path_buf());}
+    fn show(&self,ui:&mut egui::Ui,selected:&mut Option<PathBuf>,active:Option<&Path>){
+        for (name,folder) in &self.folders{ui.push_id(name,|ui|{ui.collapsing(name,|ui|folder.show(ui,selected,active));});}
+        for path in &self.files{let name=path.file_name().unwrap_or_default().to_string_lossy();let label=if active==Some(path.as_path()){format!("● {name}")}else{name.into_owned()};if ui.selectable_label(selected.as_ref()==Some(path),label).clicked(){*selected=Some(path.clone());}}
+    }
+}
+impl WorkspaceFiles {
+    pub fn show_tree(&mut self,ui:&mut egui::Ui,active:Option<&Path>){
+        ui.text_edit_singleline(&mut self.filter).on_hover_text("Filter workspace paths");
+        let filter=self.filter.to_lowercase();let mut tree=Directory::default();
+        for path in &self.entries{if path.to_string_lossy().to_lowercase().contains(&filter){tree.insert(path);}}
+        let active=active.and_then(|p|p.strip_prefix(self.root.as_ref()?).ok());
+        tree.show(ui,&mut self.selected,active);
+    }
 }
