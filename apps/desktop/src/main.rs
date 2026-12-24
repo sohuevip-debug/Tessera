@@ -10,6 +10,7 @@ mod theme;
 mod editor;
 mod workbench;
 mod history;
+mod files;
 
 struct TesseraApp {
     dark: bool,
@@ -21,6 +22,7 @@ struct TesseraApp {
     evaluated_source: String,
     history: history::History,
     show_parameters: bool,
+    files: files::WorkspaceFiles,
     project: Project,
     source: String,
     project_path: String,
@@ -49,6 +51,7 @@ impl TesseraApp {
             evaluated_source: String::new(),
             history: history::History::new(source.clone()),
             show_parameters: true,
+            files: files::WorkspaceFiles::default(),
             project,
             source,
             project_path: "tessera-project.json".into(),
@@ -179,8 +182,28 @@ impl eframe::App for TesseraApp {
             ui.add_space(8.0);
             ui.label(RichText::new(&self.project.model.name).strong());
             ui.collapsing("Source", |ui| {
-                ui.label("project.json");
-                ui.label("Model definition");
+                ui.label("project.json — active model");
+                ui.horizontal(|ui| {
+                    ui.text_edit_singleline(&mut self.files.root_text);
+                    if ui.button("Scan").clicked() { self.files.scan(); }
+                });
+                if let Some(error)=&self.files.error { ui.label(error); }
+                egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                    for entry in &self.files.entries {
+                        if ui.selectable_label(self.files.selected.as_ref()==Some(entry),entry.to_string_lossy()).clicked() {
+                            self.files.selected=Some(entry.clone());
+                        }
+                    }
+                });
+                if ui.button("Open selected project").clicked() {
+                    match self.files.selected_project() {
+                        Ok(path) => {
+                            if self.source!=self.evaluated_source { self.status="Build or discard pending edits before opening another project".into(); }
+                            else { self.project_path=path.to_string_lossy().into_owned(); self.open(); }
+                        }
+                        Err(e)=>self.status=e,
+                    }
+                }
             });
             if self.show_parameters {
                 ui.collapsing("Parameters", |ui| {
