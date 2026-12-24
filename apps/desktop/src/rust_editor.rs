@@ -10,6 +10,7 @@ impl Workspace {
         if source.len()>2_097_152||source.trim().is_empty(){return Err("Invalid AI source size".into());}
         tab.agent_backup=Some(tab.source.clone());tab.source=source;self.status="AI source staged; review and save before building".into();Ok(())
     }
+    pub fn active_path(&self)->Option<&std::path::Path>{self.tabs.get(self.active).map(|t|t.path.as_path())}
     pub fn active_source(&self)->Option<&str>{self.tabs.get(self.active).map(|t|t.source.as_str())}
     pub fn dirty(&self)->bool{self.tabs.iter().any(|t|t.source!=t.saved)}
     pub fn navigate(&mut self,path:PathBuf,line:usize,column:usize){self.path=path.to_string_lossy().into_owned();match self.open(){Ok(())=>{self.jump=Some((line,column));self.status=format!("Line {line}, column {column}");},Err(e)=>self.status=e}}

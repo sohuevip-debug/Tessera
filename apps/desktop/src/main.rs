@@ -357,7 +357,7 @@ impl eframe::App for TesseraApp {
                     }
                 });
             }
-            self.agent.show(ui,&mut self.agent_draft,self.rust_editor.active_source(),&self.native_build.diagnostic_context());
+            self.agent.show(ui,&mut self.agent_draft,self.rust_editor.active_source(),self.rust_editor.active_path(),&self.native_build.diagnostic_context());
             if let Some(source)=self.agent.take_proposal(){
                 self.status=match self.rust_editor.stage_agent_source(source){Ok(())=>{self.show_rust=true;self.layout.show_source=true;"AI source staged; review before saving".into()},Err(e)=>e};
             }
