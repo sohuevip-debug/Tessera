@@ -11,9 +11,14 @@ pub struct Layout {
     pub source_width: f32,
     pub project_width: f32,
     pub agent_width: f32,
+    #[serde(default)]
+    pub source_right: bool,
+    #[serde(default = "default_true")]
+    pub show_source: bool,
 }
+fn default_true()->bool{true}
 impl Default for Layout {
-    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0 } }
+    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0, source_right:false, show_source:true } }
 }
 pub fn path() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Tessera").join("workbench").join("layout.json")

@@ -186,6 +186,12 @@ impl eframe::App for TesseraApp {
                 ui.checkbox(&mut self.viewer.show_edges, "Edges");
                 ui.checkbox(&mut self.show_project, "Project");
                 ui.checkbox(&mut self.show_agent, "Agent");
+                ui.menu_button("Workspace",|ui|{
+                    ui.checkbox(&mut self.layout.show_source,"Source editor");
+                    ui.checkbox(&mut self.layout.source_right,"Source on right");
+                    if ui.button("Model focus").clicked(){self.show_project=false;self.show_agent=false;self.layout.show_source=false;ui.close();}
+                    if ui.button("Restore panes").clicked(){self.show_project=true;self.show_agent=true;self.layout.show_source=true;ui.close();}
+                });
                 if ui.button("Save layout").clicked() {
                     self.layout.dark = self.dark;
                     self.layout.show_project = self.show_project;
@@ -279,7 +285,7 @@ impl eframe::App for TesseraApp {
             }
             ui.collapsing("Native Rust model output", |ui| {
                 self.native_build.show(ui,self.rust_editor.dirty());
-                if let Some(loc)=self.native_build.take_jump(){self.show_rust=true;self.rust_editor.navigate(loc.path,loc.line,loc.column);}
+                if let Some(loc)=self.native_build.take_jump(){self.show_rust=true;self.layout.show_source=true;self.rust_editor.navigate(loc.path,loc.line,loc.column);}
                 ui.label("OCCT binary B-Rep file");
                 ui.text_edit_singleline(&mut self.native_path);
                 if ui.add_enabled(!self.native_build.running(),egui::Button::new("Load native model")).clicked(){self.open_native();}
@@ -318,8 +324,14 @@ impl eframe::App for TesseraApp {
             ui.label(RichText::new("Only the validated native OCCT B-Rep is exported.").weak().small());
         });
         }
-        egui::SidePanel::left("tessera-source").resizable(true).default_width(self.source_width).min_width(180.0).show(ctx, |ui| {
-                ui.heading("Model source");
+        if self.layout.show_source {
+        let panel=if self.layout.source_right{egui::SidePanel::right("tessera-source-right")}else{egui::SidePanel::left("tessera-source")};
+        panel.resizable(true).default_width(self.source_width).min_width(180.0).show(ctx, |ui| {
+                ui.horizontal(|ui|{
+                    ui.heading("Model source");
+                    if ui.button("Move").clicked(){self.layout.source_right=!self.layout.source_right;}
+                    if ui.button("Hide").clicked(){self.layout.show_source=false;}
+                });
                 ui.label(RichText::new("Typed JSON bootstrap; Rust code runtime is next").weak().small());
                 ui.separator();
                 if self.source != self.evaluated_source { ui.label("Unbuilt changes"); }
@@ -331,6 +343,7 @@ impl eframe::App for TesseraApp {
                 else { editor::show(ui, &mut self.source); }
                 self.source_width = ui.max_rect().width();
         });
+        }
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading(if self.native_view {"3D View — native Rust output"} else {"3D View — project"});
             if let Some(id) = self.viewer.selected_face { ui.label(format!("Selected B-Rep face: {id}")); }
