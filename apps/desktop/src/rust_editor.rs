@@ -59,19 +59,56 @@ impl Workspace {
 }
 fn highlight(source:&str,dark:bool)->egui::text::LayoutJob{
     let mut job=egui::text::LayoutJob::default();
-    let normal=if dark{egui::Color32::LIGHT_GRAY}else{egui::Color32::DARK_GRAY};
-    let keyword=if dark{egui::Color32::from_rgb(190,155,240)}else{egui::Color32::from_rgb(100,45,150)};
-    let mut chars=source.char_indices().peekable();
-    while let Some((start,c))=chars.next(){
-        let color=if c.is_alphabetic()||c=='_'{
-            while chars.peek().is_some_and(|(_,x)|x.is_alphanumeric()||*x=='_'){chars.next();}
-            let end=chars.peek().map_or(source.len(),|(i,_)|*i);
-            if matches!(&source[start..end],"fn"|"let"|"mut"|"pub"|"use"|"impl"|"struct"|"enum"|"match"|"if"|"else"|"return"|"mod"|"crate"|"self"|"for"|"in"|"while"|"loop"|"const"|"trait"|"where"|"move"|"async"|"await"){keyword}else{normal}
-        }else{normal};
-        let end=chars.peek().map_or(source.len(),|(i,_)|*i);
-        job.append(&source[start..end],0.,egui::TextFormat{font_id:egui::FontId::monospace(13.),color,..Default::default()});
+    let colors=if dark{[egui::Color32::LIGHT_GRAY,egui::Color32::from_rgb(190,155,240),egui::Color32::from_rgb(125,190,145),egui::Color32::from_rgb(140,150,155),egui::Color32::from_rgb(225,175,110)]}else{[egui::Color32::DARK_GRAY,egui::Color32::from_rgb(100,45,150),egui::Color32::from_rgb(30,115,65),egui::Color32::from_rgb(105,110,115),egui::Color32::from_rgb(155,80,20)]};
+    let mut pos=0;
+    while pos<source.len(){
+        let (len,kind)=token(&source[pos..]);
+        job.append(&source[pos..pos+len],0.,egui::TextFormat{font_id:egui::FontId::monospace(13.),color:colors[kind],..Default::default()});
+        pos+=len;
     }
     job
 }
+// Return UTF-8 byte length and token category; never split a character.
+fn token(s:&str)->(usize,usize){
+    let b=s.as_bytes();
+    if s.starts_with("//"){return (s.find('\n').unwrap_or(s.len()),3);}
+    if s.starts_with("/*"){
+        let(mut i,mut depth)=(2,1usize);
+        while i<b.len(){
+            if b[i..].starts_with(b"/*"){depth+=1;i+=2;}
+            else if b[i..].starts_with(b"*/"){depth-=1;i+=2;if depth==0{break;}}
+            else{i+=1;}
+        }
+        return(i,3);
+    }
+    let raw=if s.starts_with("br"){2}else if s.starts_with('r'){1}else{0};
+    if raw>0{
+        let hashes=b[raw..].iter().take_while(|&&c|c==b'#').count();
+        let start=raw+hashes;
+        if b.get(start)==Some(&b'"'){
+            let end=format!("\"{}","#".repeat(hashes));
+            return(s[start+1..].find(&end).map_or(s.len(),|i|start+1+i+end.len()),2);
+        }
+    }
+    if s.starts_with('"')||s.starts_with("b\""){
+        let mut i=if s.starts_with('b'){2}else{1};
+        while i<b.len(){if b[i]==b'\\'{i=(i+2).min(b.len());}else if b[i]==b'"'{i+=1;break;}else{i+=1;}}
+        return(i,2);
+    }
+    let c=s.chars().next().unwrap();
+    if c.is_ascii_digit(){
+        let n=s.char_indices().find(|&(_,x)|!x.is_ascii_alphanumeric()&&x!='_').map_or(s.len(),|(i,_)|i);
+        return(n,4);
+    }
+    if c.is_alphabetic()||c=='_'{
+        let n=s.char_indices().find(|&(_,x)|!x.is_alphanumeric()&&x!='_').map_or(s.len(),|(i,_)|i);
+        let k=matches!(&s[..n],"fn"|"let"|"mut"|"pub"|"use"|"impl"|"struct"|"enum"|"match"|"if"|"else"|"return"|"mod"|"crate"|"self"|"Self"|"super"|"for"|"in"|"while"|"loop"|"const"|"trait"|"where"|"move"|"async"|"await"|"unsafe"|"extern"|"type"|"static"|"ref"|"dyn"|"as"|"break"|"continue"|"true"|"false");
+        return(n,if k{1}else{0});
+    }
+    (c.len_utf8(),0)
+}
 #[cfg(test)]
 mod tests{use super::*;#[test]fn preserves_unicode(){let s="fn main() { let 零件 = 1; }";assert_eq!(highlight(s,true).text,s);}}
+
+#[cfg(test)]
+mod lexer_tests{use super::*;#[test]fn nested_comments(){assert_eq!(token("/* a /* b */ c */ fn"),(17,3));}#[test]fn raw_strings(){let s="r#\"中文\"#";assert_eq!(token(s),(s.len(),2));}#[test]fn escaped_string(){let s="\"a\\\"b\"";assert_eq!(token(s),(s.len(),2));}}
