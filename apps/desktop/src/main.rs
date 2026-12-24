@@ -349,7 +349,7 @@ impl eframe::App for TesseraApp {
                 if ui.small_button("Hide").clicked(){self.show_agent=false;}
             });
             ui.separator();
-            if ui.add_enabled(self.agent.can_repair()&&!self.native_build.running()&&self.rust_editor.active_source().is_some()&&!self.native_build.diagnostic_context().is_empty(),egui::Button::new("Prepare AI build repair")).clicked(){
+            if ui.add_enabled(self.agent.can_repair()&&self.native_build.failed()&&!self.native_build.running()&&self.rust_editor.active_source().is_some()&&!self.native_build.diagnostic_context().is_empty(),egui::Button::new("Prepare AI build repair")).clicked(){
                 self.agent.request_repair(&mut self.agent_draft);
             }
             if let Some(g)=self.runtime.geometry_summary(){
