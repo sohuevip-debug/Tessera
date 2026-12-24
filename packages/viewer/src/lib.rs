@@ -10,6 +10,7 @@ pub struct ViewerState {
     pub zoom: f32,
     pub pan: Vec2,
     pub show_edges: bool,
+    pub perspective: bool,
     pub selected_face: Option<u64>,
     pub selected_solid_faces: std::collections::BTreeSet<u64>,
     pub hidden_faces: std::collections::BTreeSet<u64>,
@@ -17,7 +18,7 @@ pub struct ViewerState {
 
 impl Default for ViewerState {
     fn default() -> Self {
-        Self { yaw: -std::f32::consts::FRAC_PI_4, pitch: std::f32::consts::FRAC_PI_6, zoom: 1.0, pan: Vec2::ZERO, show_edges: true, selected_face: None, selected_solid_faces:Default::default(), hidden_faces:Default::default() }
+        Self { yaw: -std::f32::consts::FRAC_PI_4, pitch: std::f32::consts::FRAC_PI_6, zoom: 1.0, pan: Vec2::ZERO, show_edges: true, perspective:false, selected_face: None, selected_solid_faces:Default::default(), hidden_faces:Default::default() }
     }
 }
 
@@ -40,9 +41,9 @@ impl ViewerState {
         [xr, yr * sp + z * cp, yr * cp - z * sp]
     }
 
-    fn on_screen(&self, p: [f32; 3], center: [f32; 3], rect: Rect, scale: f32) -> Pos2 {
+    fn on_screen(&self, p: [f32; 3], center: [f32; 3], rect: Rect, scale: f32, perspective:f32) -> Pos2 {
         let c = self.camera(p, center);
-        Pos2::new(rect.center().x + self.pan.x + c[0] * scale, rect.center().y + self.pan.y - c[1] * scale)
+        Pos2::new(rect.center().x + self.pan.x + c[0] * scale/(1.0-c[2]*perspective), rect.center().y + self.pan.y - c[1] * scale/(1.0-c[2]*perspective))
     }
 
     pub fn show(&mut self, ui: &mut Ui, mesh: Option<&PreviewMesh>) {
@@ -84,11 +85,12 @@ impl ViewerState {
             (low[2] + high[2]) * 0.5,
         ];
         let diagonal = ((high[0]-low[0]).powi(2)+(high[1]-low[1]).powi(2)+(high[2]-low[2]).powi(2)).sqrt().max(1.0);
+        let perspective=if self.perspective{0.5/diagonal}else{0.0};
         let mut half = [0.0_f32;2];
         for x in [low[0],high[0]] { for y in [low[1],high[1]] { for z in [low[2],high[2]] {
             let p = self.camera([x,y,z],center);
-            half[0] = half[0].max(p[0].abs());
-            half[1] = half[1].max(p[1].abs());
+            half[0] = half[0].max(p[0].abs()/(1.0-p[2]*perspective));
+            half[1] = half[1].max(p[1].abs()/(1.0-p[2]*perspective));
         }}}
         let scale = (rect.width()*0.4/half[0].max(0.0001)).min(rect.height()*0.4/half[1].max(0.0001))*self.zoom;
         if response.clicked_by(egui::PointerButton::Primary) {
@@ -98,9 +100,11 @@ impl ViewerState {
                 for (face, tri) in mesh.face_ids.iter().zip(mesh.indices.chunks_exact(3)) {
                     if self.hidden_faces.contains(face){continue;}
                     let p = [mesh.vertices[tri[0] as usize],mesh.vertices[tri[1] as usize],mesh.vertices[tri[2] as usize]];
-                    let q = p.map(|p| self.on_screen(p,center,rect,scale));
+                    let q = p.map(|p| self.on_screen(p,center,rect,scale,perspective));
                     if let Some(weights) = barycentric(point,q) {
-                        let depth = (0..3).map(|i| weights[i]*self.camera(p[i],center)[2]).sum::<f32>();
+                        let z=p.map(|p|self.camera(p,center)[2]);
+                        let denominator=(0..3).map(|i|weights[i]/(1.0-z[i]*perspective)).sum::<f32>();
+                        let depth=(0..3).map(|i|weights[i]*z[i]/(1.0-z[i]*perspective)).sum::<f32>()/denominator;
                         if best.is_none_or(|(z,_)| depth > z) { best = Some((depth,*face)); }
                     }
                 }
@@ -111,13 +115,14 @@ impl ViewerState {
         // Finite orthographic helper grid on the z=0 reference plane.
         let extent = diagonal.max(20.0);
         for i in -10..=10 {
+            if self.perspective{break;}
             let p = i as f32 * extent / 10.0;
             let color = if i == 0 { Color32::from_rgb(83, 96, 112) } else { Color32::from_rgb(47, 55, 67) };
             for (a, b) in [
                 ([p,-extent,0.0],[p,extent,0.0]),
                 ([-extent,p,0.0],[extent,p,0.0]),
             ] {
-                painter.line_segment([self.on_screen(a, center, rect, scale), self.on_screen(b, center, rect, scale)], Stroke::new(1.0, color));
+                painter.line_segment([self.on_screen(a, center, rect, scale,perspective), self.on_screen(b, center, rect, scale,perspective)], Stroke::new(1.0, color));
             }
         }
 
@@ -152,7 +157,7 @@ impl ViewerState {
         painter.add(eframe::egui_wgpu::Callback::new_paint_callback(rect, gpu::Draw { vertices, edges, camera: gpu::Camera {
             center: [center[0],center[1],center[2],0.0],
             rotation: [self.yaw.sin(),self.yaw.cos(),self.pitch.sin(),self.pitch.cos()],
-            projection: [2.0*scale/rect.width(),2.0*scale/rect.height(),0.8/diagonal,0.0],
+            projection: [2.0*scale/rect.width(),2.0*scale/rect.height(),0.8/diagonal,perspective],
             pan: [2.0*self.pan.x/rect.width(),-2.0*self.pan.y/rect.height(),0.0,0.0],
         } }));
         // Orientation triad uses the same rotation as GPU rendering and CPU picking.
