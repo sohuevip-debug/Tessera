@@ -50,7 +50,7 @@ mod tests{
 
 use std::{path::Path,process::{Child,ChildStdin,Command,Stdio},sync::mpsc::{self,Receiver}};
 use serde_json::{Value,json};
-pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool}
+pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<String>>}
 impl Session{
     pub fn start(root:&Path)->Result<Self,String>{
         let root=root.canonicalize().map_err(|e|e.to_string())?;
@@ -63,9 +63,39 @@ impl Session{
             let mut reader=std::io::BufReader::new(output);
             loop{match receive(&mut reader){Ok(Some(v))=>{if tx.send(Ok(v)).is_err(){break;}},Ok(None)=>break,Err(e)=>{let _=tx.send(Err(e));break;}}}
         });
-        let mut session=Self{child,input,events,ready:false};
+        let mut session=Self{child,input,events,ready:false,documents:Default::default(),diagnostics:Default::default()};
         send(&mut session.input,&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":std::process::id(),"rootUri":uri,"capabilities":{"general":{"positionEncodings":["utf-16"]}},"initializationOptions":{"cargo":{"buildScripts":{"enable":false}},"procMacro":{"enable":false}}}}))?;
         Ok(session)
+    }
+    pub fn sync(&mut self,tabs:&[(&Path,&str)])->Result<(),String>{
+        if !self.ready{return Ok(());}
+        let mut current=std::collections::BTreeSet::new();
+        for &(path,source) in tabs{
+            let uri=file_uri(path)?;
+            current.insert(uri.clone());
+            if let Some((version,old))=self.documents.get_mut(&uri){
+                if old!=source{
+                    *version+=1;
+                    send(&mut self.input,&json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":*version},"contentChanges":[{"text":source}]}}))?;
+                    *old=source.to_owned();
+                    self.diagnostics.remove(&uri);
+                }
+            }else{
+                send(&mut self.input,&json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"rust","version":1,"text":source}}}))?;
+                self.documents.insert(uri,(1,source.to_owned()));
+            }
+        }
+        let closed:Vec<_>=self.documents.keys().filter(|uri|!current.contains(*uri)).cloned().collect();
+        for uri in closed{
+            send(&mut self.input,&json!({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":uri}}}))?;
+            self.documents.remove(&uri);self.diagnostics.remove(&uri);
+        }
+        Ok(())
+    }
+    pub fn saved(&mut self,path:&Path)->Result<(),String>{
+        let uri=file_uri(path)?;
+        if self.ready&&self.documents.contains_key(&uri){send(&mut self.input,&json!({"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":uri}}}))?;}
+        Ok(())
     }
     pub fn poll(&mut self)->Result<(),String>{
         for _ in 0..32{
@@ -75,6 +105,13 @@ impl Session{
                 if v.get("result").is_none(){return Err("Invalid initialize response".into());}
                 send(&mut self.input,&json!({"jsonrpc":"2.0","method":"initialized","params":{}}))?;
                 self.ready=true;
+            }else if v["method"]=="textDocument/publishDiagnostics"{
+                if let Some(uri)=v["params"]["uri"].as_str(){
+                    if self.documents.contains_key(uri){
+                        let entries=v["params"]["diagnostics"].as_array().map(|items|items.iter().take(200).map(|item|format!("{}:{} {}",item["range"]["start"]["line"].as_u64().unwrap_or(0)+1,item["range"]["start"]["character"].as_u64().unwrap_or(0)+1,item["message"].as_str().unwrap_or("Diagnostic"))).collect()).unwrap_or_default();
+                        self.diagnostics.insert(uri.to_owned(),entries);
+                    }
+                }
             }else if let (Some(id),Some(_))=(v.get("id"),v.get("method")){
                 send(&mut self.input,&json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Unsupported client request"}}))?;
             }

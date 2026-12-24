@@ -52,7 +52,10 @@ impl Workspace {
                         std::fs::write(&tab.path,&tab.source).map_err(|e|e.to_string())?;
                         tab.saved=tab.source.clone();Ok(())
                     })();
-                    self.status=result.err().unwrap_or_else(||"Source saved".into());
+                    self.status=match result{
+                        Ok(())=>{if let Some(session)=&mut self.lsp{match session.saved(&tab.path){Ok(())=>"Source saved".into(),Err(e)=>format!("Saved; LSP notification failed: {e}")}}else{"Source saved".into()}},
+                        Err(e)=>e
+                    };
                 }
                 close=ui.add_enabled(tab.source==tab.saved,egui::Button::new("Close")).clicked();
             });
@@ -71,6 +74,19 @@ impl Workspace {
                 }});
         }
         if close{self.tabs.remove(self.active);self.active=self.active.min(self.tabs.len().saturating_sub(1));}
+        if let Some(session)=&mut self.lsp{
+            let tabs:Vec<_>=self.tabs.iter().map(|t|(t.path.as_path(),t.source.as_str())).collect();
+            if let Err(e)=session.sync(&tabs){self.status=e;self.lsp=None;}
+        }
+        if let Some(session)=&self.lsp{
+            ui.collapsing("Language diagnostics",|ui|{
+                egui::ScrollArea::vertical().max_height(180.).show(ui,|ui|{
+                    for (uri,items) in &session.diagnostics{
+                        if !items.is_empty(){ui.label(uri);for item in items{ui.label(item);}}
+                    }
+                });
+            });
+        }
         ui.label(&self.status);
     }
 }
