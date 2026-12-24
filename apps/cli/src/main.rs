@@ -24,7 +24,7 @@ fn run() -> Result<(), String> {
         None => Project::default(),
     };
     let mut runtime = DocumentRuntime::new(CadrumKernel::default());
-    runtime.evaluate(&project.model)?;
+    runtime.evaluate(&project.resolved_model()?)?;
     let volume = runtime.artifact.as_ref().ok_or("Evaluation returned no model")?.volume_mm3;
     let mut file = File::create(&output).map_err(|e| e.to_string())?;
     runtime.export_step(&mut file)?;

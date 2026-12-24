@@ -70,7 +70,7 @@ impl TesseraApp {
             Ok(project) => {
                 self.project = project;
                 self.viewer.selected_face = None;
-                match self.runtime.evaluate(&self.project.model) {
+                match self.project.resolved_model().and_then(|model| self.runtime.evaluate(&model)) {
                     Ok(()) => {
                         self.evaluated_source = self.source.clone();
                         self.history.record(&self.source);
@@ -213,6 +213,10 @@ impl eframe::App for TesseraApp {
                             if let Some(shape) = value.get_mut("model").and_then(|m| m.get_mut("shape")).and_then(|s| s.as_object_mut()) {
                                 for (name, field) in shape.iter_mut() {
                                     if let Some(mut n) = field.as_f64() {
+                                        if let Some(parameter) = project.bindings.get(name) {
+                                            ui.label(format!("{name} ← {parameter} (bound)"));
+                                            continue;
+                                        }
                                         ui.horizontal(|ui| {
                                             ui.label(name.as_str());
                                             if ui.add(egui::DragValue::new(&mut n).range(0.001..=1_000_000.0).speed(0.1).suffix(" mm")).changed() {
@@ -229,6 +233,9 @@ impl eframe::App for TesseraApp {
                                     if let Ok(source) = project.to_json() { self.source = source; }
                                 }
                             }
+                        }
+                        if let Ok(values) = tessera_project::parameters::evaluate(&project.parameters) {
+                            for (name,value) in values { ui.label(format!("{name} = {value}")); }
                         }
                         if ui.button("Apply parameters").clicked() { self.evaluate(); }
                     } else { ui.label("Fix source diagnostics before editing parameters."); }
