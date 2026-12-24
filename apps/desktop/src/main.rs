@@ -12,6 +12,7 @@ mod workbench;
 mod history;
 mod files;
 mod parameter_editor;
+mod native_build;
 
 struct TesseraApp {
     dark: bool,
@@ -35,6 +36,7 @@ struct TesseraApp {
     agent_draft: String,
     native_path: String,
     native_view: bool,
+    native_build: native_build::Build,
 }
 
 impl TesseraApp {
@@ -67,6 +69,7 @@ impl TesseraApp {
             agent_draft: String::new(),
             native_path: String::new(),
             native_view: false,
+            native_build: native_build::Build::default(),
         };
         app.evaluate();
         app
@@ -143,6 +146,13 @@ impl TesseraApp {
 
 impl eframe::App for TesseraApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(result)=self.native_build.poll() {
+            match result {
+                Ok(path)=>{self.native_path=path.to_string_lossy().into_owned();self.open_native();}
+                Err(e)=>self.status=e,
+            }
+        }
+        if self.native_build.running(){ctx.request_repaint_after(std::time::Duration::from_millis(100));}
         egui::TopBottomPanel::top("tessera-top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("TESSERA").strong().size(18.0).color(Color32::from_rgb(199, 216, 236)));
@@ -263,6 +273,7 @@ impl eframe::App for TesseraApp {
                 });
             }
             ui.collapsing("Native Rust model output", |ui| {
+                self.native_build.show(ui);
                 ui.label("OCCT binary B-Rep file");
                 ui.text_edit_singleline(&mut self.native_path);
                 if ui.button("Load native model").clicked(){self.open_native();}
