@@ -123,6 +123,17 @@ impl TesseraApp {
         }
     }
 
+    fn new_project(&mut self) {
+        if self.native_build.running() || self.rust_editor.dirty() || self.source!=self.evaluated_source {
+            self.status="Finish the build and resolve unsaved edits before creating a project".into();return;
+        }
+        let project=Project::default();
+        self.source=project.to_json().expect("valid built-in project");
+        self.project=project;
+        self.history=history::History::new(self.source.clone());
+        self.project_path="tessera-project.json".into();
+        self.native_path.clear();self.viewer.reset();self.evaluate();
+    }
     fn open(&mut self) {
         match Project::load(Path::new(&self.project_path)) {
             Ok(project) => {
@@ -188,7 +199,11 @@ impl eframe::App for TesseraApp {
                 }
                 ui.checkbox(&mut self.show_parameters, "Parameters");
                 if ui.button("Save").clicked() || ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) { self.save(); }
-                if ui.button("Open").clicked() { self.open(); }
+                ui.menu_button("Project",|ui|{
+                    if ui.button("New default project").clicked(){self.new_project();ui.close();}
+                    if ui.button("Open project").clicked(){self.open();ui.close();}
+                    ui.label("Project file");ui.text_edit_singleline(&mut self.project_path);
+                });
                 if ui.add_enabled(!self.native_build.running() && self.runtime.status == EvaluationStatus::Ready && (self.native_view || self.source == self.evaluated_source),
                     egui::Button::new("Export STEP")).clicked() { self.export(); }
                 if ui.button("Fit").clicked() { self.viewer.reset(); }
