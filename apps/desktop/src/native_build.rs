@@ -6,7 +6,7 @@ pub struct Location {pub path:PathBuf,pub line:usize,pub column:usize}
 pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>, logs:Vec<String>, log_rx:Option<Receiver<String>>, locations:Vec<Location>, jump:Option<Location>,failed:bool}
 impl Build{
     pub fn failed(&self)->bool{self.failed}
-    pub fn diagnostic_context(&self)->String{let mut lines=Vec::new();let mut size=0;for line in self.logs.iter().rev(){if size+line.len()+1>16000{break;}size+=line.len()+1;lines.push(line.as_str());}lines.reverse();lines.join("\n")}
+    pub fn diagnostic_context(&self)->String{let mut lines=Vec::new();let mut size=0;for line in self.logs.iter().rev(){if size+line.len()+1>16000{if lines.is_empty(){let mut start=line.len().saturating_sub(15999);while !line.is_char_boundary(start){start+=1;}lines.push(&line[start..]);}break;}size+=line.len()+1;lines.push(line.as_str());}lines.reverse();lines.join("\n")}
     pub fn start(&mut self,dirty:bool)->Result<(),String>{
         if self.running()||dirty||!self.trusted{return Err("Build requires saved source, explicit trust and an idle worker".into());}
         let manifest=PathBuf::from(&self.manifest);let package=self.package.clone();
@@ -24,7 +24,7 @@ impl Build{
             if self.logs.len()>1000 {self.logs.drain(..self.logs.len()-1000);}
         }
         let result=finished?;
-        self.failed=result.is_err();self.receiver=None;self.trusted=false;self.log_rx=None;Some(result)
+        self.failed=result.is_err();if let Err(error)=&result{self.logs.push(error.clone());}self.receiver=None;self.trusted=false;self.log_rx=None;Some(result)
     }
     pub fn take_jump(&mut self)->Option<Location>{let mut loc=self.jump.take()?;if loc.path.is_relative(){loc.path=PathBuf::from(&self.manifest).canonicalize().ok()?.parent()?.join(loc.path);}Some(loc)}
     pub fn show(&mut self,ui:&mut egui::Ui,dirty:bool){
@@ -111,5 +111,28 @@ fn read_logs(reader:impl std::io::Read,tx:mpsc::Sender<String>,json:bool){
             }
         }
         if tx.send(line.trim_end().to_owned()).is_err(){return;}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failure_without_compiler_output_is_reported() {
+        let mut build=Build::default();
+        let (tx,rx)=mpsc::channel();
+        build.receiver=Some(rx);
+        tx.send(Err("missing manifest".into())).unwrap();
+        assert!(build.poll().unwrap().is_err());
+        assert!(build.failed());
+        assert!(build.diagnostic_context().contains("missing manifest"));
+    }
+    #[test]
+    fn oversized_unicode_diagnostic_is_bounded() {
+        let mut build=Build::default();
+        build.logs.push("错误".repeat(10000));
+        let context=build.diagnostic_context();
+        assert!(!context.is_empty());
+        assert!(context.len()<=16000);
     }
 }
