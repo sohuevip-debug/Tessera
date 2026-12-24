@@ -189,6 +189,15 @@ impl eframe::App for TesseraApp {
                 ui.menu_button("Workspace",|ui|{
                     ui.checkbox(&mut self.layout.show_source,"Source editor");
                     ui.checkbox(&mut self.layout.source_right,"Source on right");
+                    if ui.button("Reset layout").clicked(){
+                        self.layout=workbench::Layout::default();
+                        self.show_project=self.layout.show_project;
+                        self.show_agent=self.layout.show_agent;
+                        self.source_width=self.layout.source_width;
+                        self.dark=self.layout.dark;
+                        theme::apply(ctx,self.dark);
+                        ui.close();
+                    }
                     if ui.button("Model focus").clicked(){self.show_project=false;self.show_agent=false;self.layout.show_source=false;ui.close();}
                     if ui.button("Restore panes").clicked(){self.show_project=true;self.show_agent=true;self.layout.show_source=true;ui.close();}
                 });
@@ -303,7 +312,7 @@ impl eframe::App for TesseraApp {
                 } else { ui.label("No evaluated B-Rep"); }
             });
             ui.add_space(15.0);
-            ui.label(RichText::new("Tau-compatible workbench layout").weak().small());
+            ui.label(RichText::new("Native workbench").weak().small());
             ui.label(RichText::new("Docking parity pending; build history enabled").weak().small());
         });
         }
@@ -328,11 +337,17 @@ impl eframe::App for TesseraApp {
         let panel=if self.layout.source_right{egui::SidePanel::right("tessera-source-right")}else{egui::SidePanel::left("tessera-source")};
         panel.resizable(true).default_width(self.source_width).min_width(180.0).show(ctx, |ui| {
                 ui.horizontal(|ui|{
-                    ui.heading("Model source");
+                    let handle=ui.add(egui::Label::new("⠿ Model source").sense(egui::Sense::drag()));
+                    if handle.drag_stopped(){
+                        if let Some(pos)=ctx.pointer_latest_pos(){
+                            let screen=ctx.content_rect();
+                            self.layout.source_right=pos.x>screen.center().x;
+                        }
+                    }
                     if ui.button("Move").clicked(){self.layout.source_right=!self.layout.source_right;}
                     if ui.button("Hide").clicked(){self.layout.show_source=false;}
                 });
-                ui.label(RichText::new("Typed JSON bootstrap; Rust code runtime is next").weak().small());
+                ui.label(RichText::new("Project parameters / native Rust source").weak().small());
                 ui.separator();
                 if self.source != self.evaluated_source { ui.label("Unbuilt changes"); }
                 ui.horizontal(|ui|{

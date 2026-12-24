@@ -53,6 +53,16 @@ impl Layout {
 mod tests {
     use super::*;
     #[test] fn roundtrip() { let v=Layout::default(); assert_eq!(Layout::decode(&serde_json::to_vec(&v).unwrap()).unwrap().source_width,420.0); }
+    #[test] fn legacy_layout_defaults(){
+        let bytes=br#"{"version":1,"dark":true,"show_project":true,"show_agent":true,"source_width":420.0,"project_width":210.0,"agent_width":280.0}"#;
+        let layout=Layout::decode(bytes).unwrap();
+        assert!(layout.show_source);assert!(!layout.source_right);
+    }
+    #[test] fn placement_roundtrip(){
+        let mut layout=Layout::default();layout.source_right=true;layout.show_source=false;
+        let decoded=Layout::decode(&serde_json::to_vec(&layout).unwrap()).unwrap();
+        assert!(decoded.source_right);assert!(!decoded.show_source);
+    }
     #[test] fn rejects_newer_version() { let mut v=Layout::default(); v.version=2; assert!(Layout::decode(&serde_json::to_vec(&v).unwrap()).is_err()); }
     #[test] fn rejects_oversized() { assert!(Layout::decode(&vec![0;65537]).is_err()); }
 }
