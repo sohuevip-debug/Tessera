@@ -7,9 +7,14 @@ use tessera_runtime::{DocumentRuntime, EvaluationStatus};
 use tessera_viewer::ViewerState;
 
 mod theme;
+mod editor;
 
 struct TesseraApp {
     dark: bool,
+    show_project: bool,
+    show_agent: bool,
+    source_width: f32,
+    evaluated_source: String,
     project: Project,
     source: String,
     project_path: String,
@@ -27,6 +32,10 @@ impl TesseraApp {
         let source = project.to_json().expect("valid built-in project");
         let mut app = Self {
             dark: true,
+            show_project: true,
+            show_agent: true,
+            source_width: 420.0,
+            evaluated_source: String::new(),
             project,
             source,
             project_path: "tessera-project.json".into(),
@@ -46,6 +55,7 @@ impl TesseraApp {
                 self.project = project;
                 match self.runtime.evaluate(&self.project.model) {
                     Ok(()) => {
+                        self.evaluated_source = self.source.clone();
                         let mesh = self.runtime.artifact.as_ref().expect("Ready guarantees mesh");
                         self.status = format!("OCCT: solid {} | {} triangles | {:.2} mm³",
                             mesh.solid_id, mesh.indices.len() / 3, mesh.volume_mm3);
@@ -100,11 +110,13 @@ impl eframe::App for TesseraApp {
                 if ui.button("Build").clicked() { self.evaluate(); }
                 if ui.button("Save").clicked() { self.save(); }
                 if ui.button("Open").clicked() { self.open(); }
-                if ui.add_enabled(self.runtime.status == EvaluationStatus::Ready,
+                if ui.add_enabled(self.runtime.status == EvaluationStatus::Ready && self.source == self.evaluated_source,
                     egui::Button::new("Export STEP")).clicked() { self.export(); }
                 if ui.button("Fit").clicked() { self.viewer.reset(); }
                 ui.separator();
                 ui.checkbox(&mut self.viewer.show_edges, "Edges");
+                ui.checkbox(&mut self.show_project, "Project");
+                ui.checkbox(&mut self.show_agent, "Agent");
                 if ui.checkbox(&mut self.dark, "Dark").changed() { theme::apply(ctx, self.dark); }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(RichText::new("cadrum / OCCT 8.0.2  •  wgpu").small().color(Color32::GRAY));
@@ -118,7 +130,7 @@ impl eframe::App for TesseraApp {
                 ui.label("Phase 0  •  Agent not connected  •  Native preview (PBR pending)");
             });
         });
-        egui::SidePanel::left("tessera-project").resizable(true).default_width(210.0).show(ctx, |ui| {
+        if self.show_project { egui::SidePanel::left("tessera-project").resizable(true).default_width(210.0).show(ctx, |ui| {
             ui.heading("Project");
             ui.separator();
             ui.label("Project path");
@@ -141,7 +153,8 @@ impl eframe::App for TesseraApp {
             ui.label(RichText::new("Tau-compatible workbench layout").weak().small());
             ui.label(RichText::new("Docking & history are not ported yet").weak().small());
         });
-        egui::SidePanel::right("tessera-agent").resizable(true).default_width(280.0).show(ctx, |ui| {
+        }
+        if self.show_agent { egui::SidePanel::right("tessera-agent").resizable(true).default_width(280.0).show(ctx, |ui| {
             ui.heading("AI Assistant");
             ui.separator();
             ui.label("Tau Agent / model provider");
@@ -156,19 +169,20 @@ impl eframe::App for TesseraApp {
             ui.text_edit_singleline(&mut self.step_path);
             ui.label(RichText::new("Only the validated native OCCT B-Rep is exported.").weak().small());
         });
+        }
+        egui::SidePanel::left("tessera-source").resizable(true).default_width(self.source_width).min_width(180.0).show(ctx, |ui| {
+                ui.heading("Model source");
+                ui.label(RichText::new("Typed JSON bootstrap; Rust code runtime is next").weak().small());
+                ui.separator();
+                if self.source != self.evaluated_source { ui.label("Unbuilt changes"); }
+                editor::show(ui, &mut self.source);
+                self.source_width = ui.max_rect().width();
+        });
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.columns(2, |columns| {
-                columns[0].heading("Model source");
-                columns[0].label(RichText::new("Typed JSON bootstrap; Rust code runtime is next").weak().small());
-                columns[0].separator();
-                let available = columns[0].available_size();
-                columns[0].add_sized(available, egui::TextEdit::multiline(&mut self.source)
-                    .code_editor().desired_width(f32::INFINITY));
-                columns[1].heading("3D View");
-                columns[1].label(RichText::new("Native mesh preview • actual cadrum B-Rep geometry").weak().small());
-                columns[1].separator();
-                self.viewer.show(&mut columns[1], self.runtime.artifact.as_ref());
-            });
+            ui.heading("3D View");
+            ui.label(RichText::new("Native mesh preview • actual cadrum B-Rep geometry").weak().small());
+            ui.separator();
+            self.viewer.show(ui, self.runtime.artifact.as_ref());
         });
     }
 }
