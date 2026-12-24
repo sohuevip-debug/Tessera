@@ -95,3 +95,52 @@ mod operation_tests{
     #[test]fn sphere_volume(){let s=sphere(2.).unwrap();assert!((s.volume()-32.*std::f64::consts::PI/3.).abs()<1e-5);}
     #[test]fn invalid_edge_selection(){let s=box_solid(10.,10.,10.).unwrap();assert!(fillet(&s,1.,&[]).is_err());}
 }
+
+#[derive(Clone,Copy,Debug)]
+pub enum BooleanOp { Union, Difference, Intersection }
+/// Preserve all resulting solids, including disconnected components.
+pub fn boolean(a:&Solid,b:&Solid,op:BooleanOp)->Result<Vec<Solid>,String>{
+    let clauses:&[i64]=match op{
+        BooleanOp::Union=>&[1,0,2,0],
+        BooleanOp::Difference=>&[1,-2,0],
+        BooleanOp::Intersection=>&[1,2,0],
+    };
+    Solid::boolean_build([a,b],clauses).map_err(|e|e.to_string())
+}
+pub fn loft(sections:&[Vec<Edge>],ruled:bool)->Result<Solid,String>{
+    if sections.len()<2||sections.iter().any(Vec::is_empty){return Err("Loft requires at least two nonempty profiles".into());}
+    Solid::loft(sections.iter().map(|s|s.iter()),ruled).map_err(|e|e.to_string())
+}
+pub fn sweep(profile:&[Edge],spine:&[Edge],frame:cadrum::Frame<'_>)->Result<Solid,String>{
+    if profile.is_empty()||spine.is_empty(){return Err("Sweep requires profile and spine".into());}
+    Solid::sweep(profile,spine,frame).map_err(|e|e.to_string())
+}
+pub fn shell(solid:&Solid,thickness:f64,ids:&[u64])->Result<Solid,String>{
+    if !thickness.is_finite()||thickness.abs()<=1e-9{return Err("Invalid shell thickness".into());}
+    let wanted:std::collections::BTreeSet<_>=ids.iter().copied().collect();
+    let faces:Vec<_>=solid.iter_face().filter(|f|wanted.contains(&f.id())).collect();
+    let found:std::collections::BTreeSet<_>=faces.iter().map(|f|f.id()).collect();
+    if found!=wanted{return Err("Missing or stale face selection".into());}
+    solid.shell(thickness,faces).map_err(|e|e.to_string())
+}
+pub fn translate(solid:Solid,offset:DVec3)->Result<Solid,String>{
+    if !offset.is_finite(){return Err("Invalid translation".into());}
+    Ok(solid.translate(offset))
+}
+pub fn mirror(solid:&Solid,origin:DVec3,normal:DVec3)->Result<Solid,String>{
+    if !origin.is_finite()||!normal.is_finite()||normal.length()<=1e-9{return Err("Invalid mirror plane".into());}
+    Ok(solid.mirror(origin,normal.normalize()))
+}
+#[cfg(test)]
+mod composite_tests{
+    use super::*;
+    #[test]fn overlapping_boxes(){
+        let a=box_solid(10.,10.,10.).unwrap();
+        let b=translate(box_solid(10.,10.,10.).unwrap(),DVec3::X*5.).unwrap();
+        for (op,expected) in [(BooleanOp::Union,1500.),(BooleanOp::Difference,500.),(BooleanOp::Intersection,500.)]{
+            let result=boolean(&a,&b,op).unwrap();
+            assert!((result.iter().map(Solid::volume).sum::<f64>()-expected).abs()<1e-5);
+        }
+    }
+    #[test]fn mirror_volume(){let a=box_solid(10.,10.,10.).unwrap();let b=mirror(&a,DVec3::ZERO,DVec3::X).unwrap();assert!((b.volume()-a.volume()).abs()<1e-5);}
+}
