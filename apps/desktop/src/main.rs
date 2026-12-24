@@ -257,7 +257,7 @@ impl eframe::App for TesseraApp {
                 });
                 if ui.add_enabled(!self.native_build.running() && self.runtime.status == EvaluationStatus::Ready && (self.native_view || self.source == self.evaluated_source),
                     egui::Button::new("Export STEP")).clicked() { self.export(); }
-                if ui.button("Fit").clicked() { self.viewer.reset(); }
+                if ui.button("Fit").clicked() { self.viewer.fit(); }
                 ui.menu_button("View", |ui| {
                     for (name,yaw,pitch) in [("Front",0.0,0.0),("Right",std::f32::consts::FRAC_PI_2,0.0),("Back",std::f32::consts::PI,0.0),("Left",-std::f32::consts::FRAC_PI_2,0.0),("Top",0.0,std::f32::consts::FRAC_PI_2),("Bottom",0.0,-std::f32::consts::FRAC_PI_2),("Isometric",-std::f32::consts::FRAC_PI_4,std::f32::consts::FRAC_PI_6)] {
                         if ui.button(name).clicked() { self.viewer.standard_view(yaw,pitch); ui.close(); }
@@ -541,6 +541,15 @@ impl eframe::App for TesseraApp {
             });
             ui.label(RichText::new("Native mesh preview • actual cadrum B-Rep geometry").weak().small());
             ui.separator();
+            ui.horizontal_wrapped(|ui|{
+                if ui.button("Fit").clicked(){self.viewer.fit();}
+                if ui.button("−").on_hover_text("Zoom out").clicked(){self.viewer.zoom_by(0.8);}
+                if ui.button("+").on_hover_text("Zoom in").clicked(){self.viewer.zoom_by(1.25);}
+                if ui.button("Iso").clicked(){self.viewer.standard_view(-std::f32::consts::FRAC_PI_4,std::f32::consts::FRAC_PI_6);}
+                ui.checkbox(&mut self.viewer.show_edges,"Edges");
+                if ui.button("Clear selection").clicked(){self.viewer.selected_face=None;self.viewer.selected_solid_faces.clear();}
+                if ui.button("Show all").clicked(){self.viewer.hidden_faces.clear();}
+            });
             self.viewer.show(ui, self.runtime.artifact.as_ref());
         });
     }
