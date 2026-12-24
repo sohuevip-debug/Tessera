@@ -67,7 +67,9 @@ impl Session{
         send(&mut session.input,&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":std::process::id(),"rootUri":uri,"capabilities":{"general":{"positionEncodings":["utf-16"]}},"initializationOptions":{"cargo":{"buildScripts":{"enable":false}},"procMacro":{"enable":false}}}}))?;
         Ok(session)
     }
-    pub fn sync(&mut self,tabs:&[(&Path,&str)])->Result<(),String>{
+    pub fn sync_active(&mut self,tabs:&[(&Path,&str)])->Result<(),String>{self.sync_impl(tabs,false)}
+    pub fn sync(&mut self,tabs:&[(&Path,&str)])->Result<(),String>{self.sync_impl(tabs,true)}
+    fn sync_impl(&mut self,tabs:&[(&Path,&str)],close_missing:bool)->Result<(),String>{
         if !self.ready{return Ok(());}
         let mut current=std::collections::BTreeSet::new();
         for &(path,source) in tabs{
@@ -85,6 +87,7 @@ impl Session{
                 self.documents.insert(uri,(1,source.to_owned()));
             }
         }
+        if !close_missing{return Ok(());}
         let closed:Vec<_>=self.documents.keys().filter(|uri|!current.contains(*uri)).cloned().collect();
         for uri in closed{
             send(&mut self.input,&json!({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":uri}}}))?;

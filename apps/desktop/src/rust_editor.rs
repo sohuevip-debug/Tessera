@@ -61,17 +61,25 @@ impl Workspace {
             });
             let jump=self.jump.take();
             let mut hover_requested=false;
-            let definition_requested=ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Go to definition")).clicked();
-            let signature_requested=ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Function parameters")).clicked();
+            let mut definition_requested=ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Definition (F12)")).clicked();
+            let mut signature_requested=ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Parameters (Ctrl+Shift+Space)")).clicked();
             let mut completion_requested=false;
-            if ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Completion candidates")).clicked(){completion_requested=true;}
-            if ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Documentation at cursor")).clicked(){hover_requested=true;}
+            if ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Completion (Ctrl+Space)")).clicked(){completion_requested=true;}
+            if ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Documentation (Ctrl+K)")).clicked(){hover_requested=true;}
             let dark=ui.visuals().dark_mode;
             let mut layouter=|ui:&egui::Ui,text:&dyn egui::TextBuffer,width:f32|{
                 let mut job=highlight(text.as_str(),dark);job.wrap.max_width=width;ui.fonts_mut(|f|f.layout_job(job))
             };
             egui::ScrollArea::both().show(ui,|ui|{let mut output=egui::TextEdit::multiline(&mut tab.source).code_editor().desired_width(f32::INFINITY).layouter(&mut layouter).show(ui);
                 if let Some(range)=output.cursor_range{self.cursor=range.primary.index;}
+                if output.response.has_focus(){
+                    ui.input_mut(|input|{
+                        completion_requested|=input.consume_key(egui::Modifiers::CTRL,egui::Key::Space);
+                        definition_requested|=input.consume_key(egui::Modifiers::NONE,egui::Key::F12);
+                        signature_requested|=input.consume_key(egui::Modifiers{ctrl:true,shift:true,..Default::default()},egui::Key::Space);
+                        hover_requested|=input.consume_key(egui::Modifiers::CTRL,egui::Key::K);
+                    });
+                }
                 if let Some((line,column))=jump{
                     let index=tab.source.split_inclusive('\n').take(line.saturating_sub(1)).map(|s|s.chars().count()).sum::<usize>()+column.saturating_sub(1);
                     let cursor=egui::text::CCursor::new(index.min(tab.source.chars().count()));
@@ -79,6 +87,13 @@ impl Workspace {
                     output.state.store(ui.ctx(),output.response.id);
                     output.response.request_focus();
                 }});
+            if completion_requested||signature_requested||definition_requested||hover_requested{
+                if let Some(session)=&mut self.lsp{
+                    // Synchronize the active edit before issuing position-based requests.
+                    let tabs=std::iter::once((tab.path.as_path(),tab.source.as_str())).collect::<Vec<_>>();
+                    if let Err(e)=session.sync_active(&tabs){self.status=e;}
+                }
+            }
             if completion_requested{if let Some(session)=&mut self.lsp{if let Err(e)=session.request_completion(&tab.path,&tab.source,self.cursor){self.status=e;}}}
             if signature_requested{if let Some(session)=&mut self.lsp{if let Err(e)=session.request_signature(&tab.path,&tab.source,self.cursor){self.status=e;}}}
             if definition_requested{if let Some(session)=&mut self.lsp{if let Err(e)=session.request_definition(&tab.path,&tab.source,self.cursor){self.status=e;}}}
