@@ -85,11 +85,12 @@ impl Workspace {
             let tabs:Vec<_>=self.tabs.iter().map(|t|(t.path.as_path(),t.source.as_str())).collect();
             if let Err(e)=session.sync(&tabs){self.status=e;self.lsp=None;}
         }
+        let mut selected_completion=None;
         if let Some(session)=&self.lsp{
             if !session.completions.is_empty(){
                 ui.collapsing("Completion candidates",|ui|{
                     egui::ScrollArea::vertical().max_height(220.).show(ui,|ui|{
-                        for item in &session.completions{ui.label(item);}
+                        for (i,item) in session.completions.iter().enumerate(){if ui.button(item["label"].as_str().unwrap_or("")).clicked(){selected_completion=Some(i);}}
                     });
                 });
             }
@@ -101,6 +102,11 @@ impl Workspace {
                     }
                 });
             });
+        }
+        if let Some(i)=selected_completion{
+            if let (Some(session),Some(tab))=(&mut self.lsp,self.tabs.get_mut(self.active)){
+                match session.apply_completion(&tab.path,&tab.source,self.cursor,i){Ok(source)=>{tab.source=source;self.status="Completion applied; save source before building".into();},Err(e)=>self.status=e}
+            }
         }
         ui.label(&self.status);
     }

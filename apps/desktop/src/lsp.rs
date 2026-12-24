@@ -50,7 +50,7 @@ mod tests{
 
 use std::{path::Path,process::{Child,ChildStdin,Command,Stdio},sync::mpsc::{self,Receiver}};
 use serde_json::{Value,json};
-pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, next_id:i64, pending:Option<i64>, completion_id:Option<i64>, pub completions:Vec<String>, pub hover:Option<String>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<String>>}
+pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, next_id:i64, pending:Option<i64>, completion_id:Option<i64>, pub completions:Vec<Value>, completion_context:Option<(String,String,usize)>, pub hover:Option<String>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<String>>}
 impl Session{
     pub fn start(root:&Path)->Result<Self,String>{
         let root=root.canonicalize().map_err(|e|e.to_string())?;
@@ -63,7 +63,7 @@ impl Session{
             let mut reader=std::io::BufReader::new(output);
             loop{match receive(&mut reader){Ok(Some(v))=>{if tx.send(Ok(v)).is_err(){break;}},Ok(None)=>break,Err(e)=>{let _=tx.send(Err(e));break;}}}
         });
-        let mut session=Self{child,input,events,ready:false,next_id:2,pending:None,completion_id:None,completions:Vec::new(),hover:None,documents:Default::default(),diagnostics:Default::default()};
+        let mut session=Self{child,input,events,ready:false,next_id:2,pending:None,completion_id:None,completions:Vec::new(),completion_context:None,hover:None,documents:Default::default(),diagnostics:Default::default()};
         send(&mut session.input,&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":std::process::id(),"rootUri":uri,"capabilities":{"general":{"positionEncodings":["utf-16"]}},"initializationOptions":{"cargo":{"buildScripts":{"enable":false}},"procMacro":{"enable":false}}}}))?;
         Ok(session)
     }
@@ -99,7 +99,18 @@ impl Session{
         let (line,character)=position(source,index);
         let id=self.next_id;self.next_id+=1;
         send(&mut self.input,&json!({"jsonrpc":"2.0","id":id,"method":"textDocument/completion","params":{"textDocument":{"uri":uri},"position":{"line":line,"character":character},"context":{"triggerKind":1}}}))?;
-        self.completion_id=Some(id);self.completions.clear();Ok(())
+        self.completion_id=Some(id);self.completion_context=Some((uri,source.to_owned(),index));self.completions.clear();Ok(())
+    }
+    pub fn apply_completion(&mut self,path:&Path,source:&str,index:usize,item:usize)->Result<String,String>{
+        let uri=file_uri(path)?;
+        if !self.completion_context.as_ref().is_some_and(|(u,s,i)|u==&uri&&s==source&&*i==index){return Err("Completion is stale; request again".into());}
+        let value=self.completions.get(item).ok_or("Unknown completion")?;
+        if value["insertTextFormat"].as_i64()==Some(2)||value.get("command").is_some(){return Err("Snippet or command completion is not supported".into());}
+        let edit=value.get("textEdit").ok_or("Completion has no explicit text edit")?;
+        let mut edits=vec![edit];
+        if let Some(extra)=value["additionalTextEdits"].as_array(){edits.extend(extra);}
+        let result=apply_edits(source,&edits)?;
+        self.completions.clear();self.completion_context=None;Ok(result)
     }
     pub fn request_hover(&mut self,path:&Path,source:&str,index:usize)->Result<(),String>{
         if !self.ready{return Err("Language server not ready".into());}
@@ -126,7 +137,7 @@ impl Session{
             }else if self.completion_id.is_some()&&v["id"].as_i64()==self.completion_id&&v.get("method").is_none(){
                 self.completion_id=None;
                 let result=&v["result"];
-                self.completions=result.as_array().or_else(||result["items"].as_array()).map(|items|items.iter().take(200).filter_map(|item|item["label"].as_str().map(|label|format!("{}  {}",label,item["detail"].as_str().unwrap_or("")))).collect()).unwrap_or_default();
+                self.completions=result.as_array().or_else(||result["items"].as_array()).map(|items|items.iter().take(200).filter(|item|item["label"].is_string()).cloned().collect()).unwrap_or_default();
             }else if self.pending.is_some()&&v["id"].as_i64()==self.pending&&v.get("method").is_none(){
                 self.pending=None;
                 let contents=&v["result"]["contents"];
@@ -161,3 +172,31 @@ fn file_uri(path:&Path)->Result<String,String>{
     for b in raw.bytes(){if b.is_ascii_alphanumeric()||matches!(b,b'/'|b':'|b'-'|b'_'|b'.'|b'~'){uri.push(b as char);}else{uri.push_str(&format!("%{b:02X}"));}}
     Ok(uri)
 }
+
+fn byte_offset(source:&str,p:&Value)->Result<usize,String>{
+    let line=p["line"].as_u64().ok_or("Missing line")?;
+    let column=p["character"].as_u64().ok_or("Missing column")?;
+    let(mut l,mut c)=(0u64,0u64);
+    for (i,ch) in source.char_indices(){
+        if l==line&&c==column{return Ok(i);}
+        if ch=='\n'{l+=1;c=0;}else{c+=ch.len_utf16() as u64;}
+    }
+    if l==line&&c==column{Ok(source.len())}else{Err("Invalid UTF-16 position".into())}
+}
+fn apply_edits(source:&str,edits:&[&Value])->Result<String,String>{
+    let mut ranges=Vec::new();
+    for edit in edits{
+        let range=edit.get("range").or_else(||edit.get("replace")).ok_or("Missing edit range")?;
+        let a=byte_offset(source,&range["start"])?;let b=byte_offset(source,&range["end"])?;
+        if a>b{return Err("Reversed edit range".into());}
+        ranges.push((a,b,edit["newText"].as_str().ok_or("Missing edit text")?));
+    }
+    ranges.sort_by_key(|r|(r.0,r.1));
+    if ranges.windows(2).any(|w|w[0].1>w[1].0||w[0].0==w[1].0){return Err("Overlapping edits".into());}
+    let mut result=source.to_owned();
+    for (a,b,text) in ranges.into_iter().rev(){result.replace_range(a..b,text);}
+    if result.len()>2_097_152{return Err("Source exceeds 2 MiB".into());}
+    Ok(result)
+}
+#[cfg(test)]
+mod edit_tests{use super::*;#[test]fn unicode_edit(){let e=json!({"range":{"start":{"line":0,"character":1},"end":{"line":0,"character":3}},"newText":"x"});assert_eq!(apply_edits("a😀b",&[&e]).unwrap(),"axb");}}
