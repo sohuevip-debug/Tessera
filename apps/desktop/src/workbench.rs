@@ -19,15 +19,24 @@ pub struct Layout {
     pub agent_left: bool,
     #[serde(default = "default_true")]
     pub show_source: bool,
+    #[serde(default)]
+    pub recent_projects: Vec<PathBuf>,
 }
 fn default_true()->bool{true}
 impl Default for Layout {
-    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0, source_right:false, project_right:false, agent_left:false, show_source:true } }
+    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0, source_right:false, project_right:false, agent_left:false, show_source:true, recent_projects:Vec::new() } }
 }
 pub fn path() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Tessera").join("workbench").join("layout.json")
 }
 impl Layout {
+    pub fn remember_project(&mut self,path:&Path){
+        if let Ok(path)=path.canonicalize(){
+            self.recent_projects.retain(|p|p!=&path);
+            self.recent_projects.insert(0,path);
+            self.recent_projects.truncate(12);
+        }
+    }
     /// Fit visible side panes while reserving room for the native viewport.
     pub fn fitted_widths(&self, available:f32)->[f32;3]{
         let mut widths=[if self.show_project{self.project_width}else{0.0},if self.show_source{self.source_width}else{0.0},if self.show_agent{self.agent_width}else{0.0}];
@@ -44,6 +53,7 @@ impl Layout {
             if !width.is_finite() { return Err("Invalid pane width".into()); }
             *width = width.clamp(120.0,1200.0);
         }
+        v.recent_projects.truncate(12);
         Ok(v)
     }
     pub fn load(path: &Path) -> Result<Self,String> {
