@@ -314,7 +314,9 @@ impl eframe::App for TesseraApp {
                         self.layout.project_right=pos.x>ctx.content_rect().center().x;
                     }
                 }
-                if ui.small_button("Move").clicked(){self.layout.project_right=!self.layout.project_right;}
+                if ui.button("Move").clicked(){self.layout.project_right=!self.layout.project_right;}
+                let drag=ui.add(egui::Label::new("⠿").sense(egui::Sense::drag())).on_hover_text("Drag to dock left or right");
+                if drag.drag_stopped(){if let Some(pos)=ui.ctx().pointer_latest_pos(){self.layout.project_right=pos.x > ui.ctx().content_rect().center().x;}}
                 if ui.small_button("Hide").clicked(){self.show_project=false;}
             });
             ui.separator();
@@ -422,7 +424,9 @@ impl eframe::App for TesseraApp {
                         self.layout.agent_left=pos.x<ctx.content_rect().center().x;
                     }
                 }
-                if ui.small_button("Move").clicked(){self.layout.agent_left=!self.layout.agent_left;}
+                if ui.button("Move").clicked(){self.layout.agent_left=!self.layout.agent_left;}
+                let drag=ui.add(egui::Label::new("⠿").sense(egui::Sense::drag())).on_hover_text("Drag to dock left or right");
+                if drag.drag_stopped(){if let Some(pos)=ui.ctx().pointer_latest_pos(){self.layout.agent_left=pos.x < ui.ctx().content_rect().center().x;}}
                 if ui.small_button("Hide").clicked(){self.show_agent=false;}
             });
             ui.separator();
@@ -461,6 +465,8 @@ impl eframe::App for TesseraApp {
                         }
                     }
                     if ui.button("Move").clicked(){self.layout.source_right=!self.layout.source_right;}
+                let drag=ui.add(egui::Label::new("⠿").sense(egui::Sense::drag())).on_hover_text("Drag to dock left or right");
+                if drag.drag_stopped(){if let Some(pos)=ui.ctx().pointer_latest_pos(){self.layout.source_right=pos.x > ui.ctx().content_rect().center().x;}}
                     if ui.button("Hide").clicked(){self.layout.show_source=false;}
                 });
                 ui.label(RichText::new("Project parameters / native Rust source").weak().small());
