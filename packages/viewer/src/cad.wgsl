@@ -1,6 +1,21 @@
 struct Out { @builtin(position) position: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) selected: f32 }
+struct Camera { center: vec4<f32>, rotation: vec4<f32>, projection: vec4<f32>, pan: vec4<f32> }
+@group(0) @binding(0) var<uniform> camera: Camera;
+fn rotate(p: vec3<f32>) -> vec3<f32> {
+    let r = camera.rotation;
+    let x = p.x*r.y-p.y*r.x;
+    let y = p.x*r.x+p.y*r.y;
+    return vec3<f32>(x,y*r.z+p.z*r.w,y*r.w-p.z*r.z);
+}
+fn project(p: vec3<f32>, bias: f32) -> vec4<f32> {
+    let q = rotate(p-camera.center.xyz);
+    return vec4<f32>(q.x*camera.projection.x+camera.pan.x,q.y*camera.projection.y+camera.pan.y,0.5-q.z*camera.projection.z-bias,1.0);
+}
 @vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) selected: f32) -> Out {
-    return Out(vec4<f32>(p,1.0),n,selected);
+    return Out(project(p,0.0),rotate(n),selected);
+}
+@vertex fn vs_edge(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) selected: f32) -> Out {
+    return Out(project(p,0.0001),n,selected);
 }
 // GGX microfacet BRDF with Schlick Fresnel and Smith visibility.
 // Analytic studio ambient approximation, not HDR environment IBL.

@@ -1,4 +1,4 @@
-//! Depth-tested wgpu CAD viewport with CPU camera projection.
+//! Depth-tested wgpu CAD viewport with GPU camera projection and CPU picking.
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use tessera_geometry::PreviewMesh;
 mod gpu;
@@ -118,11 +118,10 @@ impl ViewerState {
         for (triangle, &i) in mesh.indices.iter().enumerate() {
             let p = mesh.vertices[i as usize];
             let n = mesh.normals[i as usize];
-            let screen = self.on_screen(p, center, rect, scale);
-            let z = self.camera(p, center)[2];
+            
             vertices.push(gpu::Vertex {
-                position: [(screen.x-rect.center().x)*2.0/rect.width(), (rect.center().y-screen.y)*2.0/rect.height(), (0.5-z/diagonal*0.8).clamp(0.01,0.99)],
-                normal: self.camera(n, [0.0;3]),
+                position: p,
+                normal: n,
                 selected: if self.selected_face == mesh.face_ids.get(triangle/3).copied() { 1.0 } else { 0.0 },
             });
         }
@@ -131,14 +130,17 @@ impl ViewerState {
             for pair in mesh.edges.windows(2) {
                 if let [Some(a), Some(b)] = pair {
                     for p in [*a,*b] {
-                        let screen = self.on_screen(p, center, rect, scale);
-                        let z = self.camera(p, center)[2];
-                        edges.push(gpu::Vertex { position: [(screen.x-rect.center().x)*2.0/rect.width(), (rect.center().y-screen.y)*2.0/rect.height(), (0.5-z/diagonal*0.8-0.0001).clamp(0.0,0.99)], normal: [0.0;3], selected: 0.0 });
+                        edges.push(gpu::Vertex { position: p, normal: [0.0;3], selected: 0.0 });
                     }
                 }
             }
         }
-        painter.add(eframe::egui_wgpu::Callback::new_paint_callback(rect, gpu::Draw { vertices, edges }));
+        painter.add(eframe::egui_wgpu::Callback::new_paint_callback(rect, gpu::Draw { vertices, edges, camera: gpu::Camera {
+            center: [center[0],center[1],center[2],0.0],
+            rotation: [self.yaw.sin(),self.yaw.cos(),self.pitch.sin(),self.pitch.cos()],
+            projection: [2.0*scale/rect.width(),2.0*scale/rect.height(),0.8/diagonal,0.0],
+            pan: [2.0*self.pan.x/rect.width(),-2.0*self.pan.y/rect.height(),0.0,0.0],
+        } }));
         painter.text(rect.left_top() + Vec2::new(12.0, 12.0),
             egui::Align2::LEFT_TOP, "Tessera / GPU shaded / mm",
             egui::FontId::monospace(11.0), Color32::from_rgb(174, 186, 200));
