@@ -14,7 +14,11 @@ fn dimensions(values:&[f64])->Result<(),String>{
     Ok(())
 }
 pub fn preview(shape:&Solid)->Result<PreviewMesh,String>{
-        let tess = Solid::mesh([shape], Default::default()).map_err(|e| e.to_string())?;
+    preview_many(std::slice::from_ref(shape))
+}
+pub fn preview_many(shapes:&[Solid])->Result<PreviewMesh,String>{
+        if shapes.is_empty(){return Err("No solids to preview".into());}
+        let tess = Solid::mesh(shapes.iter(), Default::default()).map_err(|e| e.to_string())?;
         let indices = tess.indices.into_iter()
             .map(|i| u32::try_from(i).map_err(|_| "Mesh index exceeds u32".to_owned()))
             .collect::<Result<Vec<_>, _>>()?;
@@ -24,8 +28,8 @@ pub fn preview(shape:&Solid)->Result<PreviewMesh,String>{
             indices,
             face_ids: tess.face_ids,
             edges: tess.edges.into_iter().map(|p| if p.is_nan() { None } else { Some([p.x as f32, p.y as f32, p.z as f32]) }).collect(),
-            volume_mm3: shape.volume(),
-            solid_id: shape.id(),
+            volume_mm3: shapes.iter().map(Solid::volume).sum(),
+            solid_id: shapes[0].id(),
         };
         artifact.validate()?;
 
@@ -160,4 +164,9 @@ mod native_document_tests{
         assert!(runtime.evaluate_native(|k|k.load_brep(&mut &b"invalid"[..])).is_err());
         assert!(runtime.export_step(&mut Vec::new()).is_err());
     }
+}
+
+pub fn write_brep_many(shapes:&[Solid],output:&mut impl std::io::Write)->Result<(),String>{
+    if shapes.is_empty(){return Err("No solids to export".into());}
+    Solid::write_brep(shapes.iter(),output).map_err(|e|e.to_string())
 }

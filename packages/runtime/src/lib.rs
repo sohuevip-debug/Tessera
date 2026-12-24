@@ -4,7 +4,7 @@ use std::io::Write;
 use tessera_geometry::{ModelDefinition, PreviewMesh};
 
 #[derive(Debug,Clone)]
-pub struct GeometrySummary {pub volume_mm3:f64,pub area_mm2:f64,pub faces:usize,pub edges:usize}
+pub struct GeometrySummary {pub solids:usize,pub volume_mm3:f64,pub area_mm2:f64,pub faces:usize,pub edges:usize}
 pub trait GeometryKernel {
     fn geometry_summary(&self)->Option<GeometrySummary>{None}
     fn id(&self) -> &'static str;

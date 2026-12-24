@@ -351,7 +351,7 @@ impl eframe::App for TesseraApp {
                 ui.collapsing("Exact B-Rep properties",|ui|{
                     ui.label(format!("Volume: {:.6} mm³",g.volume_mm3));
                     ui.label(format!("Area: {:.6} mm²",g.area_mm2));
-                    ui.label(format!("Faces: {} / Edges: {}",g.faces,g.edges));
+                    ui.label(format!("Solids: {} / Faces: {} / Edges: {}",g.solids,g.faces,g.edges));
                     if ui.button("Include geometry in AI draft").clicked(){
                         self.agent_draft.push_str(&format!("\nExact B-Rep properties: volume {:.6} mm³; area {:.6} mm²; {} faces; {} edges.",g.volume_mm3,g.area_mm2,g.faces,g.edges));
                     }
