@@ -1,8 +1,6 @@
 # Tessera
 
-**Tessera** is an experimental native Rust AI CAD desktop application. The product follows [Tau](https://github.com/taucad/tau)'s application/workbench architecture, with **egui + wgpu** replacing its web UI and **cadrum / OCCT** replacing the geometry backends.
-
-> Status: Phase 0 development bootstrap. The existing viewer is a wgpu-backed egui software-projected mesh preview, **not** a reproduction of Tau's PBR/Three.js rendering. AI Agent, code compilation, GeoSpec and MCP are not implemented.
+**Tessera** is an experimental native Rust AI CAD desktop application. The product follows workbench architecture, with **egui + wgpu** replacing its web UI and **cadrum / OCCT** replacing the geometry backends.
 
 ## What actually works
 
