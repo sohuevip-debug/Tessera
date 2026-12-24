@@ -25,6 +25,7 @@ struct TesseraApp {
     layout: workbench::Layout,
     layout_path: std::path::PathBuf,
     evaluated_source: String,
+    saved_project_source: String,
     history: history::History,
     show_parameters: bool,
     files: files::WorkspaceFiles,
@@ -62,6 +63,7 @@ impl TesseraApp {
             layout,
             layout_path,
             evaluated_source: String::new(),
+            saved_project_source: source.clone(),
             history: history::History::new(source.clone()),
             show_parameters: true,
             files: files::WorkspaceFiles::default(),
@@ -114,6 +116,7 @@ impl TesseraApp {
     fn save(&mut self) {
         match Project::from_json(&self.source).and_then(|p| p.save(Path::new(&self.project_path))) {
             Ok(()) => {
+                self.saved_project_source=self.source.clone();
                 let path=history::History::sidecar(Path::new(&self.project_path));
                 self.status=if self.source==self.evaluated_source && self.runtime.status==EvaluationStatus::Ready {
                     match self.history.save(&path) { Ok(())=>format!("Saved {} and revision history",self.project_path), Err(e)=>format!("Project saved; history save failed: {e}") }
@@ -124,21 +127,26 @@ impl TesseraApp {
     }
 
     fn new_project(&mut self) {
-        if self.native_build.running() || self.rust_editor.dirty() || self.source!=self.evaluated_source {
+        if self.native_build.running() || self.rust_editor.dirty() || self.source!=self.saved_project_source {
             self.status="Finish the build and resolve unsaved edits before creating a project".into();return;
         }
         let project=Project::default();
         self.source=project.to_json().expect("valid built-in project");
         self.project=project;
+        self.saved_project_source=self.source.clone();
         self.history=history::History::new(self.source.clone());
         self.project_path="tessera-project.json".into();
         self.native_path.clear();self.viewer.reset();self.evaluate();
     }
     fn open(&mut self) {
+        if self.native_build.running() || self.rust_editor.dirty() || self.source!=self.saved_project_source {
+            self.status="Finish the build and save edits before opening another project".into();return;
+        }
         match Project::load(Path::new(&self.project_path)) {
             Ok(project) => {
                 self.source = project.to_json().expect("validated project");
                 self.project = project;
+                self.saved_project_source=self.source.clone();
                 self.history = history::History::load(&history::History::sidecar(Path::new(&self.project_path)), &self.source).unwrap_or_else(|_| history::History::new(self.source.clone()));
                 self.evaluate();
             }
