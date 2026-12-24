@@ -93,7 +93,16 @@ impl ViewerState {
             half[1] = half[1].max(p[1].abs()/(1.0-p[2]*perspective));
         }}}
         let scale = (rect.width()*0.4/half[0].max(0.0001)).min(rect.height()*0.4/half[1].max(0.0001))*self.zoom;
-        if response.clicked_by(egui::PointerButton::Primary) {
+        let nav_origin=rect.right_bottom()+Vec2::new(-55.0,-55.0);
+        let nav_rect=Rect::from_center_size(nav_origin,Vec2::splat(82.0));
+        let nav_click=response.clicked_by(egui::PointerButton::Primary)&&response.interact_pointer_pos().is_some_and(|p|nav_rect.contains(p));
+        if nav_click {
+            let point=response.interact_pointer_pos().unwrap();
+            let axes=[([1.0,0.0,0.0],std::f32::consts::FRAC_PI_2,0.0),([0.0,1.0,0.0],0.0,0.0),([0.0,0.0,1.0],0.0,-std::f32::consts::FRAC_PI_2)];
+            let nearest=axes.iter().map(|(axis,yaw,pitch)|{let c=self.camera(*axis,[0.0;3]);let end=nav_origin+Vec2::new(c[0],-c[1])*28.0;(point.distance(end),*yaw,*pitch)}).min_by(|a,b|a.0.total_cmp(&b.0));
+            if let Some((distance,yaw,pitch))=nearest {if distance<=12.0{self.standard_view(yaw,pitch);ui.ctx().request_repaint();return;}}
+        }
+        if !nav_click && response.clicked_by(egui::PointerButton::Primary) {
             self.selected_solid_faces.clear();
             self.selected_face = response.interact_pointer_pos().and_then(|point| {
                 let mut best: Option<(f32,u64)> = None;
