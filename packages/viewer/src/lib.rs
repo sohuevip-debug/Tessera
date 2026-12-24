@@ -23,6 +23,9 @@ impl Default for ViewerState {
 
 impl ViewerState {
     pub fn reset(&mut self) { *self = Self::default(); }
+    /// Fit the current orientation without changing selection or visibility.
+    pub fn fit(&mut self){self.pan=Vec2::ZERO;self.zoom=1.0;}
+    pub fn zoom_by(&mut self,factor:f32){if factor.is_finite()&&factor>0.0{self.zoom=(self.zoom*factor).clamp(0.05,30.0);}}
 
     pub fn standard_view(&mut self, yaw: f32, pitch: f32) {
         self.yaw = yaw; self.pitch = pitch; self.pan = Vec2::ZERO; self.zoom = 1.0;
@@ -57,7 +60,7 @@ impl ViewerState {
         if response.hovered() {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll.abs() > f32::EPSILON {
-                self.zoom = (self.zoom * (scroll * 0.0015).exp()).clamp(0.05, 30.0);
+                self.zoom_by((scroll * 0.0015).exp());
             }
         }
         let Some(mesh) = mesh else {
@@ -184,4 +187,11 @@ mod tests {
         let v = ViewerState::default();
         assert!(v.camera([1.0,2.0,3.0], [0.0;3]).iter().all(|x| x.is_finite()));
     }
+}
+
+#[cfg(test)]
+mod camera_controls_tests {
+    use super::*;
+    #[test] fn fit_preserves_visibility_and_orientation(){let mut v=ViewerState::default();v.hidden_faces.insert(42);v.selected_face=Some(7);v.yaw=0.3;v.zoom=2.0;v.fit();assert_eq!(v.yaw,0.3);assert_eq!(v.zoom,1.0);assert!(v.hidden_faces.contains(&42));assert_eq!(v.selected_face,Some(7));}
+    #[test] fn zoom_is_bounded(){let mut v=ViewerState::default();v.zoom_by(1000.0);assert_eq!(v.zoom,30.0);v.zoom_by(f32::NAN);assert_eq!(v.zoom,30.0);}
 }
