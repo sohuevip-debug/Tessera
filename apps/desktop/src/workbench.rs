@@ -36,6 +36,13 @@ pub fn path() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Tessera").join("workbench").join("layout.json")
 }
 impl Layout {
+    pub fn activate(&mut self,id:usize){
+        let right=match id{0=>{self.show_project=true;self.project_right},1=>{self.show_source=true;self.source_right},2=>{self.show_agent=true;!self.agent_left},_=>return};
+        if right{self.active_right=id;}else{self.active_left=id;}
+    }
+    pub fn dock(&mut self,id:usize,right:bool){
+        match id{0=>self.project_right=right,1=>self.source_right=right,2=>self.agent_left=!right,_=>return};self.activate(id);
+    }
     pub fn groups(&self)->[Vec<usize>;2]{
         let mut groups=[Vec::new(),Vec::new()];
         for (id,visible,right) in [(0,self.show_project,self.project_right),(1,self.show_source,self.source_right),(2,self.show_agent,!self.agent_left)]{if visible{groups[right as usize].push(id);}}
@@ -91,6 +98,7 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn docking_activates_destination(){let mut v=Layout::default();v.tabbed_panes=true;v.dock(1,true);assert_eq!(v.active_panes(),[true,true,false]);v.activate(2);assert_eq!(v.active_panes(),[true,false,true]);}
     #[test] fn grouped_tabs(){let mut v=Layout::default();v.tabbed_panes=true;v.active_left=1;assert_eq!(v.active_panes(),[false,true,true]);v.show_source=false;assert_eq!(v.active_panes(),[true,false,true]);}
     #[test] fn viewport_budget(){let v=Layout::default();let w=v.fitted_widths(950.0);assert!(w.iter().sum::<f32>()<=630.01);}
     #[test] fn hidden_panes_use_no_budget(){let mut v=Layout::default();v.show_agent=false;assert_eq!(v.fitted_widths(1440.0)[2],0.0);}
