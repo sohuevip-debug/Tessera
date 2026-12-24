@@ -259,7 +259,7 @@ impl eframe::App for TesseraApp {
                     egui::Button::new("Export STEP")).clicked() { self.export(); }
                 if ui.button("Fit").clicked() { self.viewer.reset(); }
                 ui.menu_button("View", |ui| {
-                    for (name,yaw,pitch) in [("Front",0.0,0.0),("Right",std::f32::consts::FRAC_PI_2,0.0),("Top",0.0,std::f32::consts::FRAC_PI_2),("Isometric",-std::f32::consts::FRAC_PI_4,std::f32::consts::FRAC_PI_6)] {
+                    for (name,yaw,pitch) in [("Front",0.0,0.0),("Right",std::f32::consts::FRAC_PI_2,0.0),("Back",std::f32::consts::PI,0.0),("Left",-std::f32::consts::FRAC_PI_2,0.0),("Top",0.0,std::f32::consts::FRAC_PI_2),("Bottom",0.0,-std::f32::consts::FRAC_PI_2),("Isometric",-std::f32::consts::FRAC_PI_4,std::f32::consts::FRAC_PI_6)] {
                         if ui.button(name).clicked() { self.viewer.standard_view(yaw,pitch); ui.close(); }
                     }
                 });
@@ -274,7 +274,9 @@ impl eframe::App for TesseraApp {
                     ui.checkbox(&mut self.layout.project_right,"Project on right");
                     ui.checkbox(&mut self.layout.agent_left,"Agent on left");
                     if ui.button("Reset layout").clicked(){
+                        let recent=std::mem::take(&mut self.layout.recent_projects);
                         self.layout=workbench::Layout::default();
+                        self.layout.recent_projects=recent;
                         self.show_project=self.layout.show_project;
                         self.show_agent=self.layout.show_agent;
                         self.source_width=self.layout.source_width;
