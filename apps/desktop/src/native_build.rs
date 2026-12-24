@@ -1,10 +1,14 @@
 //! Explicitly trusted Cargo project build. Not a security sandbox.
 use std::{path::PathBuf, sync::mpsc::{self,Receiver},process::{Command,Stdio},time::{Instant,Duration}};
 #[derive(Default)]
-pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>}
+pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>, logs:Vec<String>, log_rx:Option<Receiver<String>>}
 impl Build{
     pub fn running(&self)->bool{self.receiver.is_some()}
     pub fn poll(&mut self)->Option<Result<PathBuf,String>>{
+        if let Some(rx)=&self.log_rx {
+            for line in rx.try_iter().take(256){self.logs.push(line);}
+            if self.logs.len()>1000 {self.logs.drain(..self.logs.len()-1000);}
+        }
         let result=match self.receiver.as_ref()?.try_recv(){
             Ok(r)=>r,
             Err(mpsc::TryRecvError::Empty)=>return None,
@@ -23,12 +27,18 @@ impl Build{
         if ui.add_enabled(self.trusted&&!self.running(),egui::Button::new("Build and run Rust model")).clicked(){
             let manifest=PathBuf::from(&self.manifest);let package=self.package.clone();
             let (tx,rx)=mpsc::channel();self.receiver=Some(rx);
-            std::thread::spawn(move||{let _=tx.send(run(manifest,package));});
+            let (log_tx,log_rx)=mpsc::channel();self.log_rx=Some(log_rx);self.logs.clear();
+            std::thread::spawn(move||{let _=tx.send(run(manifest,package,log_tx));});
         }
         if self.running(){ui.spinner();ui.label("Building native model…");}
+        ui.collapsing("Build diagnostics",|ui|{
+            egui::ScrollArea::vertical().max_height(220.).stick_to_bottom(true).show(ui,|ui|{
+                for line in &self.logs {ui.monospace(line);}
+            });
+        });
     }
 }
-fn run(manifest:PathBuf,package:String)->Result<PathBuf,String>{
+fn run(manifest:PathBuf,package:String,logs:mpsc::Sender<String>)->Result<PathBuf,String>{
     let manifest=manifest.canonicalize().map_err(|e|e.to_string())?;
     if manifest.file_name().and_then(|s|s.to_str())!=Some("Cargo.toml")||package.is_empty()||!package.chars().all(|c|c.is_ascii_alphanumeric()||c=='-'||c=='_'){return Err("Invalid Cargo manifest or binary name".into());}
     let root=manifest.parent().ok_or("Missing manifest directory")?;
@@ -37,8 +47,10 @@ fn run(manifest:PathBuf,package:String)->Result<PathBuf,String>{
     std::fs::create_dir(&dir).map_err(|e|e.to_string())?;
     let output=dir.join("native-model.brep");
     let mut cmd=Command::new("cargo");
-    cmd.current_dir(root).args(["run","--manifest-path"]).arg(&manifest).args(["--bin",&package,"--"]).arg(&output);
-    let mut child=cmd.stdin(Stdio::null()).stdout(Stdio::inherit()).stderr(Stdio::inherit()).spawn().map_err(|e|e.to_string())?;
+    cmd.current_dir(root).args(["run","--manifest-path"]).arg(&manifest).args(["--message-format=json","--bin",&package,"--"]).arg(&output);
+    let mut child=cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e|e.to_string())?;
+    if let Some(stdout)=child.stdout.take(){let tx=logs.clone();std::thread::spawn(move||read_logs(stdout,tx,true));}
+    if let Some(stderr)=child.stderr.take(){let tx=logs.clone();std::thread::spawn(move||read_logs(stderr,tx,false));}
     let start=Instant::now();
     loop{
         match child.try_wait(){
@@ -52,4 +64,28 @@ fn run(manifest:PathBuf,package:String)->Result<PathBuf,String>{
     let meta=std::fs::metadata(&output).map_err(|e|format!("Model did not produce B-Rep: {e}"))?;
     if !meta.is_file()||meta.len()==0||meta.len()>512*1024*1024{return Err("Invalid native model output size".into());}
     Ok(output)
+}
+
+fn read_logs(reader:impl std::io::Read,tx:mpsc::Sender<String>,json:bool){
+    use std::io::BufRead;
+    let mut reader=std::io::BufReader::new(reader);
+    let mut bytes=Vec::new();
+    loop{
+        bytes.clear();
+        let n=match reader.read_until(b'\n',&mut bytes){Ok(n)=>n,Err(_)=>break};
+        if n==0{break;}
+        if bytes.len()>65536{bytes.truncate(65536);}
+        let line=String::from_utf8_lossy(&bytes);
+        if json {
+            if let Ok(v)=serde_json::from_str::<serde_json::Value>(&line){
+                if v["reason"]=="compiler-message" {
+                    let message=&v["message"];
+                    let rendered=message["rendered"].as_str().or_else(||message["message"].as_str()).unwrap_or("Compiler diagnostic");
+                    for line in rendered.lines(){if tx.send(line.to_owned()).is_err(){return;}}
+                }
+                continue;
+            }
+        }
+        if tx.send(line.trim_end().to_owned()).is_err(){return;}
+    }
 }
