@@ -19,6 +19,7 @@ mod agent;
 
 struct TesseraApp {
     dark: bool,
+    show_home: bool,
     show_project: bool,
     show_agent: bool,
     source_width: f32,
@@ -57,6 +58,7 @@ impl TesseraApp {
         let source = project.to_json().expect("valid built-in project");
         let mut app = Self {
             dark: layout.dark,
+            show_home: false,
             show_project: layout.show_project,
             show_agent: layout.show_agent,
             source_width: layout.source_width,
@@ -194,10 +196,30 @@ impl eframe::App for TesseraApp {
             }}
         }
         if self.native_build.running(){ctx.request_repaint_after(std::time::Duration::from_millis(100));}
+        if self.show_home {
+            egui::CentralPanel::default().show(ctx,|ui|{
+                ui.heading("Tessera");ui.label("Projects");ui.separator();
+                if ui.button("Return to workspace").clicked(){self.show_home=false;}
+                let can_switch=!self.native_build.running()&&!self.rust_editor.dirty()&&self.source==self.saved_project_source;
+                if ui.add_enabled(can_switch,egui::Button::new("New default project")).clicked(){self.new_project();self.show_home=false;}
+                ui.text_edit_singleline(&mut self.project_path);
+                if ui.add_enabled(can_switch,egui::Button::new("Open project")).clicked(){self.open();if !self.status.starts_with("Open failed"){self.show_home=false;}}
+                ui.separator();ui.heading("Recent projects");
+                egui::ScrollArea::vertical().show(ui,|ui|{
+                    for path in self.layout.recent_projects.clone(){
+                        if ui.add_enabled(can_switch&&path.is_file(),egui::Button::new(path.display().to_string())).clicked(){
+                            let previous=self.project_path.clone();self.project_path=path.to_string_lossy().into_owned();self.open();
+                            if self.status.starts_with("Open failed"){self.project_path=previous;}else{self.show_home=false;}
+                        }
+                    }
+                });ui.label(&self.status);
+            });return;
+        }
         egui::TopBottomPanel::top("tessera-top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("TESSERA").strong().size(18.0).color(Color32::from_rgb(199, 216, 236)));
                 ui.separator();
+                if ui.button("Home").clicked(){self.show_home=true;}
                 ui.label(RichText::new("WORKSPACE").small().color(Color32::GRAY));
                 ui.separator();
                 if ui.button("Build").clicked() || ctx.input(|i| i.key_pressed(egui::Key::F5)) { self.evaluate(); }
