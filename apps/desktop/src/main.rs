@@ -162,7 +162,7 @@ impl eframe::App for TesseraApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if let Some(result)=self.native_build.poll() {
             match result {
-                Ok(path)=>{self.native_path=path.to_string_lossy().into_owned();self.open_native();}
+                Ok(path)=>{match self.rust_editor.verify_saved(){Ok(())=>{self.native_path=path.to_string_lossy().into_owned();self.open_native();},Err(e)=>{self.status=format!("Build output not applied: {e}");}}}
                 Err(e)=>{self.status=format!("{e}; previous model retained");},
             }
         }
@@ -313,7 +313,9 @@ impl eframe::App for TesseraApp {
                 });
             }
             ui.collapsing("Native Rust model output", |ui| {
-                self.native_build.show(ui,self.rust_editor.dirty());
+                let source_check=self.rust_editor.verify_saved();
+                if let Err(error)=&source_check{ui.label(error);}
+                self.native_build.show(ui,source_check.is_err());
                 if let Some(loc)=self.native_build.take_jump(){self.show_rust=true;self.layout.show_source=true;self.rust_editor.navigate(loc.path,loc.line,loc.column);}
                 ui.label("OCCT binary B-Rep file");
                 ui.text_edit_singleline(&mut self.native_path);
