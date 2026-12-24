@@ -316,6 +316,7 @@ impl eframe::App for TesseraApp {
                 }
                 if ui.button("Move").clicked(){self.layout.project_right=!self.layout.project_right;}
                 let drag=ui.add(egui::Label::new("⠿").sense(egui::Sense::drag())).on_hover_text("Drag to dock left or right");
+                if drag.dragged(){if let Some(pos)=ui.ctx().pointer_latest_pos(){let rect=ui.ctx().content_rect();let half=rect.width()*0.25;let x=if pos.x<rect.center().x{rect.left()}else{rect.right()-half};let target=egui::Rect::from_min_size(egui::pos2(x,rect.top()),egui::vec2(half,rect.height()));ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground,egui::Id::new("dock-preview"))).rect_filled(target,4.0,Color32::from_rgba_unmultiplied(90,140,220,55));}}
                 if drag.drag_stopped(){if let Some(pos)=ui.ctx().pointer_latest_pos(){self.layout.project_right=pos.x > ui.ctx().content_rect().center().x;}}
                 if ui.small_button("Hide").clicked(){self.show_project=false;}
             });
@@ -426,6 +427,7 @@ impl eframe::App for TesseraApp {
                 }
                 if ui.button("Move").clicked(){self.layout.agent_left=!self.layout.agent_left;}
                 let drag=ui.add(egui::Label::new("⠿").sense(egui::Sense::drag())).on_hover_text("Drag to dock left or right");
+                if drag.dragged(){if let Some(pos)=ui.ctx().pointer_latest_pos(){let rect=ui.ctx().content_rect();let half=rect.width()*0.25;let x=if pos.x<rect.center().x{rect.left()}else{rect.right()-half};let target=egui::Rect::from_min_size(egui::pos2(x,rect.top()),egui::vec2(half,rect.height()));ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground,egui::Id::new("dock-preview"))).rect_filled(target,4.0,Color32::from_rgba_unmultiplied(90,140,220,55));}}
                 if drag.drag_stopped(){if let Some(pos)=ui.ctx().pointer_latest_pos(){self.layout.agent_left=pos.x < ui.ctx().content_rect().center().x;}}
                 if ui.small_button("Hide").clicked(){self.show_agent=false;}
             });
@@ -466,6 +468,7 @@ impl eframe::App for TesseraApp {
                     }
                     if ui.button("Move").clicked(){self.layout.source_right=!self.layout.source_right;}
                 let drag=ui.add(egui::Label::new("⠿").sense(egui::Sense::drag())).on_hover_text("Drag to dock left or right");
+                if drag.dragged(){if let Some(pos)=ui.ctx().pointer_latest_pos(){let rect=ui.ctx().content_rect();let half=rect.width()*0.25;let x=if pos.x<rect.center().x{rect.left()}else{rect.right()-half};let target=egui::Rect::from_min_size(egui::pos2(x,rect.top()),egui::vec2(half,rect.height()));ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground,egui::Id::new("dock-preview"))).rect_filled(target,4.0,Color32::from_rgba_unmultiplied(90,140,220,55));}}
                 if drag.drag_stopped(){if let Some(pos)=ui.ctx().pointer_latest_pos(){self.layout.source_right=pos.x > ui.ctx().content_rect().center().x;}}
                     if ui.button("Hide").clicked(){self.layout.show_source=false;}
                 });
