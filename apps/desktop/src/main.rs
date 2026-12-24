@@ -15,6 +15,7 @@ mod parameter_editor;
 mod native_build;
 mod rust_editor;
 mod lsp;
+mod agent;
 
 struct TesseraApp {
     dark: bool,
@@ -36,6 +37,7 @@ struct TesseraApp {
     viewer: ViewerState,
     status: String,
     agent_draft: String,
+    agent: agent::Assistant,
     native_path: String,
     native_view: bool,
     native_build: native_build::Build,
@@ -71,6 +73,7 @@ impl TesseraApp {
             viewer: ViewerState::default(),
             status: "Initializing exact OCCT geometry...".into(),
             agent_draft: String::new(),
+            agent: agent::Assistant::default(),
             native_path: String::new(),
             native_view: false,
             native_build: native_build::Build::default(),
@@ -341,13 +344,7 @@ impl eframe::App for TesseraApp {
                 if ui.small_button("Hide").clicked(){self.show_agent=false;}
             });
             ui.separator();
-            ui.label("Tau Agent / model provider");
-            ui.label(RichText::new("Not connected in Phase 0. No simulated AI responses.").weak());
-            ui.add_space(8.0);
-            ui.label("Design request draft");
-            ui.add(egui::TextEdit::multiline(&mut self.agent_draft).desired_rows(6)
-                .hint_text("Describe the model you want to create..."));
-            ui.add_enabled(false, egui::Button::new("Send to Agent — coming later"));
+            self.agent.show(ui,&mut self.agent_draft);
             ui.separator();
             ui.heading("STEP export");
             ui.text_edit_singleline(&mut self.step_path);

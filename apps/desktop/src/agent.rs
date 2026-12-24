@@ -1,0 +1,45 @@
+//! Explicit user-initiated remote model requests. Responses are text, never executed.
+use std::{io::Read,sync::mpsc::{self,Receiver},time::Duration};
+use serde_json::{json,Value};
+pub struct Assistant{endpoint:String,model:String,reply:String,status:String,receiver:Option<Receiver<Result<String,String>>>}
+impl Default for Assistant{fn default()->Self{Self{endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),receiver:None}}}
+impl Assistant{
+    pub fn show(&mut self,ui:&mut egui::Ui,draft:&mut String){
+        if let Some(rx)=&self.receiver{
+            match rx.try_recv(){
+                Ok(result)=>{self.receiver=None;match result{Ok(text)=>{self.reply=text;self.status="Response received; review before using".into();},Err(e)=>self.status=e}},
+                Err(mpsc::TryRecvError::Disconnected)=>{self.receiver=None;self.status="Request worker stopped".into();},
+                Err(mpsc::TryRecvError::Empty)=>{ui.ctx().request_repaint_after(Duration::from_millis(100));}
+            }
+        }
+        ui.label("OpenAI-compatible provider");
+        ui.text_edit_singleline(&mut self.endpoint);
+        ui.add(egui::TextEdit::singleline(&mut self.model).hint_text("Model ID"));
+        ui.label("API key: TESSERA_API_KEY environment variable (not saved)");
+        ui.add(egui::TextEdit::multiline(draft).desired_rows(6).hint_text("Describe the CAD model"));
+        ui.label("Send transmits only this request to the configured provider. No local files are attached.");
+        if ui.add_enabled(self.receiver.is_none()&&!draft.trim().is_empty()&&!self.model.trim().is_empty(),egui::Button::new("Send to AI")).clicked(){
+            let endpoint=self.endpoint.clone();let model=self.model.clone();let prompt=draft.clone();
+            let(tx,rx)=mpsc::channel();self.receiver=Some(rx);self.status="Request running".into();self.reply.clear();
+            std::thread::spawn(move||{let _=tx.send(request(&endpoint,&model,&prompt));});
+        }
+        ui.label(&self.status);
+        if !self.reply.is_empty(){
+            egui::ScrollArea::vertical().max_height(360.).show(ui,|ui|{ui.label(&self.reply);});
+            if ui.button("Copy response").clicked(){ui.ctx().copy_text(self.reply.clone());}
+        }
+    }
+}
+fn request(endpoint:&str,model:&str,prompt:&str)->Result<String,String>{
+    let url=reqwest::Url::parse(endpoint).map_err(|_|"Invalid provider URL")?;
+    if url.scheme()!="https"||url.host_str().is_none()||!url.username().is_empty()||url.password().is_some(){return Err("Provider must use HTTPS without embedded credentials".into());}
+    if prompt.len()>65536||model.len()>256{return Err("Request exceeds size limit".into());}
+    let key=std::env::var("TESSERA_API_KEY").map_err(|_|"Set TESSERA_API_KEY before launching Tessera")?;
+    let client=reqwest::blocking::Client::builder().timeout(Duration::from_secs(120)).redirect(reqwest::redirect::Policy::none()).build().map_err(|_|"Cannot initialize HTTP client")?;
+    let response=client.post(url).bearer_auth(key).json(&json!({"model":model,"messages":[{"role":"system","content":"You are Tessera CAD assistant. Explain modeling approaches and propose Rust code using the native cadrum SDK. Do not claim code has been executed."},{"role":"user","content":prompt}]})).send().map_err(|_|"Provider request failed")?;
+    if !response.status().is_success(){return Err(format!("Provider HTTP {}",response.status()));}
+    let mut bytes=Vec::new();response.take(2_097_153).read_to_end(&mut bytes).map_err(|_|"Cannot read provider response")?;
+    if bytes.len()>2_097_152{return Err("Provider response exceeds 2 MiB".into());}
+    let value:Value=serde_json::from_slice(&bytes).map_err(|_|"Invalid provider response")?;
+    value["choices"][0]["message"]["content"].as_str().map(str::to_owned).ok_or_else(||"Provider returned no text".into())
+}
