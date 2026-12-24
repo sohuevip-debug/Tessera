@@ -1,24 +1,26 @@
 Tessera native SDK reference (actual repository declarations; consult source for semantics):
 pub use cadrum::{DVec3,Edge,Face,Solid};
-pub fn box_solid(length:f64,width:f64,height:f64)->Result<Solid,String>{
-pub fn cylinder(radius:f64,height:f64)->Result<Solid,String>{
-pub fn preview(shape:&Solid)->Result<PreviewMesh,String>{
-pub fn write_step(shape:&Solid,output:&mut dyn std::io::Write)->Result<(),String>{
-pub fn sphere(radius:f64)->Result<Solid,String>{
-pub fn cone(bottom:f64,top:f64,height:f64)->Result<Solid,String>{
-pub fn polygon(points:&[DVec3])->Result<Vec<Edge>,String>{
-pub fn extrude(profile:&[Edge],direction:DVec3)->Result<Solid,String>{
-pub fn revolve(profile:&[Edge],origin:DVec3,axis:DVec3,angle:f64)->Result<Solid,String>{
-pub fn fillet(solid:&Solid,radius:f64,ids:&[u64])->Result<Solid,String>{
-pub fn chamfer(solid:&Solid,distance:f64,ids:&[u64])->Result<Solid,String>{
+pub fn box_solid(length:f64,width:f64,height:f64)->Result<Solid,String>;
+pub fn cylinder(radius:f64,height:f64)->Result<Solid,String>;
+pub fn preview(shape:&Solid)->Result<PreviewMesh,String>;
+pub fn preview_many(shapes:&[Solid])->Result<PreviewMesh,String>;
+pub fn write_step(shape:&Solid,output:&mut dyn std::io::Write)->Result<(),String>;
+pub fn sphere(radius:f64)->Result<Solid,String>;
+pub fn cone(bottom:f64,top:f64,height:f64)->Result<Solid,String>;
+pub fn polygon(points:&[DVec3])->Result<Vec<Edge>,String>;
+pub fn extrude(profile:&[Edge],direction:DVec3)->Result<Solid,String>;
+pub fn revolve(profile:&[Edge],origin:DVec3,axis:DVec3,angle:f64)->Result<Solid,String>;
+pub fn fillet(solid:&Solid,radius:f64,ids:&[u64])->Result<Solid,String>;
+pub fn chamfer(solid:&Solid,distance:f64,ids:&[u64])->Result<Solid,String>;
 pub enum BooleanOp { Union, Difference, Intersection }
-pub fn boolean(a:&Solid,b:&Solid,op:BooleanOp)->Result<Vec<Solid>,String>{
-pub fn loft(sections:&[Vec<Edge>],ruled:bool)->Result<Solid,String>{
-pub fn sweep(profile:&[Edge],spine:&[Edge],frame:cadrum::Frame<'_>)->Result<Solid,String>{
-pub fn shell(solid:&Solid,thickness:f64,ids:&[u64])->Result<Solid,String>{
-pub fn translate(solid:Solid,offset:DVec3)->Result<Solid,String>{
-pub fn mirror(solid:&Solid,origin:DVec3,normal:DVec3)->Result<Solid,String>{
-pub fn write_brep(shape:&Solid,output:&mut impl std::io::Write)->Result<(),String>{
+pub fn boolean(a:&Solid,b:&Solid,op:BooleanOp)->Result<Vec<Solid>,String>;
+pub fn loft(sections:&[Vec<Edge>],ruled:bool)->Result<Solid,String>;
+pub fn sweep(profile:&[Edge],spine:&[Edge],frame:cadrum::Frame<'_>)->Result<Solid,String>;
+pub fn shell(solid:&Solid,thickness:f64,ids:&[u64])->Result<Solid,String>;
+pub fn translate(solid:Solid,offset:DVec3)->Result<Solid,String>;
+pub fn mirror(solid:&Solid,origin:DVec3,normal:DVec3)->Result<Solid,String>;
+pub fn write_brep(shape:&Solid,output:&mut impl std::io::Write)->Result<(),String>;
+pub fn write_brep_many(shapes:&[Solid],output:&mut impl std::io::Write)->Result<(),String>;
 Native model example:
 use tessera_cadrum::sdk;
 fn main()->Result<(),String>{
@@ -31,3 +33,6 @@ fn main()->Result<(),String>{
     sdk::write_brep(&solid,&mut brep)?;
     Ok(())
 }
+
+Multi-solid output contract:
+Use the first command-line argument as the native B-Rep output path. Preserve every returned solid from boolean operations; do not silently select the first result. Use write_brep_many for nonempty solid collections. Do not reconstruct solids from preview triangles. Kernel topology IDs are valid only for the current evaluation. Do not invent persistent IDs or implement a replacement geometry kernel.
