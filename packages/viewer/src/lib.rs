@@ -100,7 +100,7 @@ impl ViewerState {
             let point=response.interact_pointer_pos().unwrap();
             let axes=[([1.0,0.0,0.0],std::f32::consts::FRAC_PI_2,0.0),([0.0,1.0,0.0],0.0,0.0),([0.0,0.0,1.0],0.0,-std::f32::consts::FRAC_PI_2)];
             let nearest=axes.iter().map(|(axis,yaw,pitch)|{let c=self.camera(*axis,[0.0;3]);let end=nav_origin+Vec2::new(c[0],-c[1])*28.0;(point.distance(end),*yaw,*pitch)}).min_by(|a,b|a.0.total_cmp(&b.0));
-            if let Some((distance,yaw,pitch))=nearest {if distance<=12.0{self.standard_view(yaw,pitch);ui.ctx().request_repaint();return;}}
+            if let Some((distance,yaw,pitch))=nearest {if distance<=12.0{self.standard_view(yaw,pitch);ui.ctx().request_repaint();}}
         }
         if !nav_click && response.clicked_by(egui::PointerButton::Primary) {
             self.selected_solid_faces.clear();
@@ -170,7 +170,9 @@ impl ViewerState {
             pan: [2.0*self.pan.x/rect.width(),-2.0*self.pan.y/rect.height(),0.0,0.0],
         } }));
         // Orientation triad uses the same rotation as GPU rendering and CPU picking.
-        let origin=rect.right_bottom()+Vec2::new(-55.0,-55.0);
+        let origin=nav_origin;
+        painter.circle_filled(origin,40.0,Color32::from_rgba_unmultiplied(20,25,33,210));
+        if response.hover_pos().is_some_and(|p|nav_rect.contains(p)){painter.circle_stroke(origin,40.0,Stroke::new(1.0,Color32::from_rgb(130,145,165)));}
         let mut axes=[([1.0,0.0,0.0],"X",Color32::from_rgb(230,90,90)),([0.0,1.0,0.0],"Y",Color32::from_rgb(90,210,120)),([0.0,0.0,1.0],"Z",Color32::from_rgb(100,150,245))];
         axes.sort_by(|a,b|self.camera(a.0,[0.0;3])[2].total_cmp(&self.camera(b.0,[0.0;3])[2]));
         for (axis,label,color) in axes{let c=self.camera(axis,[0.0;3]);let end=origin+Vec2::new(c[0],-c[1])*28.0;painter.line_segment([origin,end],Stroke::new(2.0,color));painter.text(end,egui::Align2::CENTER_CENTER,label,egui::FontId::monospace(11.0),color);}
