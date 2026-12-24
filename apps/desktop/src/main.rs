@@ -1,0 +1,178 @@
+//! Tessera's first functioning Tau-style native workbench. No AI claims until an Agent is wired.
+use std::{fs::File, path::Path};
+use egui::{Color32, RichText};
+use tessera_cadrum::CadrumKernel;
+use tessera_project::Project;
+use tessera_runtime::{DocumentRuntime, EvaluationStatus};
+use tessera_viewer::ViewerState;
+
+struct TesseraApp {
+    project: Project,
+    source: String,
+    project_path: String,
+    step_path: String,
+    runtime: DocumentRuntime<CadrumKernel>,
+    viewer: ViewerState,
+    status: String,
+    agent_draft: String,
+}
+
+impl TesseraApp {
+    fn new(ctx: &eframe::CreationContext<'_>) -> Self {
+        ctx.egui_ctx.set_visuals(egui::Visuals::dark());
+        let project = Project::default();
+        let source = project.to_json().expect("valid built-in project");
+        let mut app = Self {
+            project,
+            source,
+            project_path: "tessera-project.json".into(),
+            step_path: "tessera-part.step".into(),
+            runtime: DocumentRuntime::new(CadrumKernel::default()),
+            viewer: ViewerState::default(),
+            status: "Initializing exact OCCT geometry...".into(),
+            agent_draft: String::new(),
+        };
+        app.evaluate();
+        app
+    }
+
+    fn evaluate(&mut self) {
+        match Project::from_json(&self.source) {
+            Ok(project) => {
+                self.project = project;
+                match self.runtime.evaluate(&self.project.model) {
+                    Ok(()) => {
+                        let mesh = self.runtime.artifact.as_ref().expect("Ready guarantees mesh");
+                        self.status = format!("OCCT: solid {} | {} triangles | {:.2} mm³",
+                            mesh.solid_id, mesh.indices.len() / 3, mesh.volume_mm3);
+                    }
+                    Err(e) => self.status = format!("Build failed: {e}"),
+                }
+            }
+            Err(e) => {
+                // Invalid editor text does not authorize exporting stale geometry.
+                self.runtime = DocumentRuntime::new(CadrumKernel::default());
+                self.status = format!("Project source error: {e}");
+            }
+        }
+    }
+
+    fn save(&mut self) {
+        match Project::from_json(&self.source).and_then(|p| p.save(Path::new(&self.project_path))) {
+            Ok(()) => self.status = format!("Saved {}", self.project_path),
+            Err(e) => self.status = format!("Save failed: {e}"),
+        }
+    }
+
+    fn open(&mut self) {
+        match Project::load(Path::new(&self.project_path)) {
+            Ok(project) => {
+                self.source = project.to_json().expect("validated project");
+                self.project = project;
+                self.evaluate();
+            }
+            Err(e) => self.status = format!("Open failed: {e}"),
+        }
+    }
+
+    fn export(&mut self) {
+        match File::create(&self.step_path)
+            .map_err(|e| e.to_string())
+            .and_then(|mut file| self.runtime.export_step(&mut file)) {
+            Ok(()) => self.status = format!("Exported exact B-Rep to {}", self.step_path),
+            Err(e) => self.status = format!("STEP export failed: {e}"),
+        }
+    }
+}
+
+impl eframe::App for TesseraApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        egui::TopBottomPanel::top("tessera-top").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("TESSERA").strong().size(18.0).color(Color32::from_rgb(199, 216, 236)));
+                ui.separator();
+                ui.label(RichText::new("WORKSPACE").small().color(Color32::GRAY));
+                ui.separator();
+                if ui.button("Build").clicked() { self.evaluate(); }
+                if ui.button("Save").clicked() { self.save(); }
+                if ui.button("Open").clicked() { self.open(); }
+                if ui.add_enabled(self.runtime.status == EvaluationStatus::Ready,
+                    egui::Button::new("Export STEP")).clicked() { self.export(); }
+                if ui.button("Fit").clicked() { self.viewer.reset(); }
+                ui.separator();
+                ui.checkbox(&mut self.viewer.show_edges, "Edges");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new("cadrum / OCCT 8.0.2  •  wgpu").small().color(Color32::GRAY));
+                });
+            });
+        });
+        egui::TopBottomPanel::bottom("tessera-status").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&self.status).small());
+                ui.separator();
+                ui.label("Phase 0  •  Agent not connected  •  Native preview (PBR pending)");
+            });
+        });
+        egui::SidePanel::left("tessera-project").resizable(true).default_width(210.0).show(ctx, |ui| {
+            ui.heading("Project");
+            ui.separator();
+            ui.label("Project path");
+            ui.text_edit_singleline(&mut self.project_path);
+            ui.add_space(8.0);
+            ui.label(RichText::new(&self.project.model.name).strong());
+            ui.collapsing("Source", |ui| {
+                ui.label("project.json");
+                ui.label("Model definition");
+            });
+            ui.collapsing("Geometry", |ui| {
+                if let Some(mesh) = &self.runtime.artifact {
+                    ui.label(format!("B-Rep shape: {}", mesh.solid_id));
+                    ui.label(format!("Triangles: {}", mesh.indices.len() / 3));
+                    ui.label(format!("OCCT faces: {}", mesh.face_ids.iter().copied().collect::<std::collections::HashSet<_>>().len()));
+                    ui.label(format!("Volume: {:.2} mm³", mesh.volume_mm3));
+                } else { ui.label("No evaluated B-Rep"); }
+            });
+            ui.add_space(15.0);
+            ui.label(RichText::new("Tau-compatible workbench layout").weak().small());
+            ui.label(RichText::new("Docking & history are not ported yet").weak().small());
+        });
+        egui::SidePanel::right("tessera-agent").resizable(true).default_width(280.0).show(ctx, |ui| {
+            ui.heading("AI Assistant");
+            ui.separator();
+            ui.label("Tau Agent / model provider");
+            ui.label(RichText::new("Not connected in Phase 0. No simulated AI responses.").weak());
+            ui.add_space(8.0);
+            ui.label("Design request draft");
+            ui.add(egui::TextEdit::multiline(&mut self.agent_draft).desired_rows(6)
+                .hint_text("Describe the model you want to create..."));
+            ui.add_enabled(false, egui::Button::new("Send to Agent — coming later"));
+            ui.separator();
+            ui.heading("STEP export");
+            ui.text_edit_singleline(&mut self.step_path);
+            ui.label(RichText::new("Only the validated native OCCT B-Rep is exported.").weak().small());
+        });
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.columns(2, |columns| {
+                columns[0].heading("Model source");
+                columns[0].label(RichText::new("Typed JSON bootstrap; Rust code runtime is next").weak().small());
+                columns[0].separator();
+                let available = columns[0].available_size();
+                columns[0].add_sized(available, egui::TextEdit::multiline(&mut self.source)
+                    .code_editor().desired_width(f32::INFINITY));
+                columns[1].heading("3D View");
+                columns[1].label(RichText::new("Native mesh preview • actual cadrum B-Rep geometry").weak().small());
+                columns[1].separator();
+                self.viewer.show(&mut columns[1], self.runtime.artifact.as_ref());
+            });
+        });
+    }
+}
+
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Wgpu,
+        viewport: egui::ViewportBuilder::default().with_inner_size([1440.0, 860.0]).with_min_inner_size([950.0, 540.0]),
+        ..Default::default()
+    };
+    eframe::run_native("Tessera", options, Box::new(|cc| Ok(Box::new(TesseraApp::new(cc)))))
+}

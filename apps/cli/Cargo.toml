@@ -1,0 +1,11 @@
+[package]
+name = "tessera-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tessera-cadrum = { path = "../../packages/plugins/cadrum" }
+tessera-geometry = { path = "../../packages/core/geometry" }
+tessera-project = { path = "../../packages/core/project" }
+tessera-runtime = { path = "../../packages/runtime" }

@@ -1,0 +1,8 @@
+[package]
+name = "tessera-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tessera-geometry = { path = "../core/geometry" }

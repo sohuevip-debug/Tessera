@@ -1,0 +1,8 @@
+/target/
+/*.step
+/*.stp
+/*.brep
+/*.glb
+/.idea/
+/.vscode/
+*.rs.bk

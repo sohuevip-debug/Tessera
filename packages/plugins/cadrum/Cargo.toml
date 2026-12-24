@@ -1,0 +1,10 @@
+[package]
+name = "tessera-cadrum"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cadrum.workspace = true
+tessera-geometry = { path = "../../core/geometry" }
+tessera-runtime = { path = "../../runtime" }

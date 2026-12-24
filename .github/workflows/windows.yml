@@ -1,0 +1,31 @@
+name: Tessera Windows x64
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Unit and geometry regression
+        run: cargo test --workspace
+      - name: Build Windows Release
+        run: cargo build --release -p tessera-desktop -p tessera-cli
+      - name: Upload binaries
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tessera-Windows-x64
+          path: |
+            target/release/tessera-desktop.exe
+            target/release/tessera-cli.exe
