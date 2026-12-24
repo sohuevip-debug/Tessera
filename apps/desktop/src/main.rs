@@ -396,6 +396,19 @@ impl eframe::App for TesseraApp {
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading(if self.native_view {"3D View — native Rust output"} else {"3D View — project"});
             if let Some(id) = self.viewer.selected_face { ui.label(format!("Selected B-Rep face: {id}")); }
+            ui.collapsing("Native solids",|ui|{
+                for (i,solid) in self.runtime.solid_summaries().iter().enumerate(){
+                    let selected=self.viewer.selected_face.is_some_and(|id|solid.face_ids.contains(&id));
+                    ui.collapsing(format!("{}Solid {} — {:.3} mm³",if selected{"● "}else{""},i+1,solid.volume_mm3),|ui|{
+                        ui.label(format!("Kernel ID: {}",solid.id));
+                        egui::ScrollArea::vertical().id_salt(("solid-faces",i)).max_height(150.).show(ui,|ui|{
+                            for id in &solid.face_ids{
+                                if ui.selectable_label(self.viewer.selected_face==Some(*id),format!("Face {id}")).clicked(){self.viewer.selected_face=Some(*id);}
+                            }
+                        });
+                    });
+                }
+            });
             ui.label(RichText::new("Native mesh preview • actual cadrum B-Rep geometry").weak().small());
             ui.separator();
             self.viewer.show(ui, self.runtime.artifact.as_ref());

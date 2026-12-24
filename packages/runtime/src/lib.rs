@@ -5,7 +5,10 @@ use tessera_geometry::{ModelDefinition, PreviewMesh};
 
 #[derive(Debug,Clone)]
 pub struct GeometrySummary {pub solids:usize,pub volume_mm3:f64,pub area_mm2:f64,pub faces:usize,pub edges:usize}
+#[derive(Debug,Clone)]
+pub struct SolidSummary {pub id:u64,pub volume_mm3:f64,pub face_ids:Vec<u64>}
 pub trait GeometryKernel {
+    fn solid_summaries(&self)->Vec<SolidSummary>{Vec::new()}
     fn geometry_summary(&self)->Option<GeometrySummary>{None}
     fn id(&self) -> &'static str;
     fn evaluate(&mut self, request: &ModelDefinition) -> Result<PreviewMesh, String>;
@@ -68,6 +71,7 @@ impl<K: GeometryKernel> DocumentRuntime<K> {
         }
     }
     pub fn geometry_summary(&self)->Option<GeometrySummary>{if self.status==EvaluationStatus::Ready{self.kernel.geometry_summary()}else{None}}
+    pub fn solid_summaries(&self)->Vec<SolidSummary>{if self.status==EvaluationStatus::Ready{self.kernel.solid_summaries()}else{Vec::new()}}
     pub fn kernel_id(&self) -> &'static str { self.kernel.id() }
 }
 
