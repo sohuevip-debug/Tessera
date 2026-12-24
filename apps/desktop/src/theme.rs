@@ -7,7 +7,16 @@ fn neutral(l: f32) -> Color32 {
 }
 pub fn apply(ctx: &Context, dark: bool) {
     let mut v = if dark { Visuals::dark() } else { Visuals::light() };
-    if !dark {
+    if dark {
+        // Neutral dark palette; shared spacing and typography across both themes.
+        v.panel_fill = neutral(0.205);
+        v.window_fill = neutral(0.205);
+        v.extreme_bg_color = neutral(0.145);
+        v.override_text_color = Some(neutral(0.97));
+        v.widgets.noninteractive.bg_stroke.color = neutral(0.32);
+        v.widgets.inactive.bg_fill = neutral(0.27);
+        v.widgets.hovered.bg_fill = neutral(0.34);
+    } else {
         v.panel_fill = neutral(1.0);
         v.window_fill = neutral(1.0);
         v.extreme_bg_color = neutral(0.965);
@@ -25,5 +34,6 @@ pub fn apply(ctx: &Context, dark: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn neutral_monotonic() { for i in 0..100 { assert!(neutral(i as f32/100.0).r() <= neutral((i+1) as f32/100.0).r()); } }
     #[test] fn neutral_endpoints() { assert_eq!(neutral(0.0), Color32::BLACK); assert_eq!(neutral(1.0), Color32::WHITE); }
 }
