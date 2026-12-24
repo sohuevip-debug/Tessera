@@ -2,13 +2,13 @@
 use std::{path::PathBuf,io::Read};
 #[derive(Default)]
 pub struct Workspace { path:String, tabs:Vec<Tab>, active:usize, status:String, jump:Option<(usize,usize)>, lsp:Option<crate::lsp::Session>, lsp_root:String, lsp_trust:bool, cursor:usize }
-struct Tab { path:PathBuf, source:String, saved:String }
+struct Tab { path:PathBuf, source:String, saved:String, agent_backup:Option<String> }
 impl Workspace {
     pub fn stage_agent_source(&mut self,source:String)->Result<(),String>{
         let tab=self.tabs.get_mut(self.active).ok_or("Open a Rust source file first")?;
         if tab.source!=tab.saved{return Err("Save or discard existing edits before staging AI code".into());}
         if source.len()>2_097_152||source.trim().is_empty(){return Err("Invalid AI source size".into());}
-        tab.source=source;self.status="AI source staged; review and save before building".into();Ok(())
+        tab.agent_backup=Some(tab.source.clone());tab.source=source;self.status="AI source staged; review and save before building".into();Ok(())
     }
     pub fn active_source(&self)->Option<&str>{self.tabs.get(self.active).map(|t|t.source.as_str())}
     pub fn dirty(&self)->bool{self.tabs.iter().any(|t|t.source!=t.saved)}
@@ -21,7 +21,7 @@ impl Workspace {
         let mut source=String::new();
         std::fs::File::open(&path).map_err(|e|e.to_string())?.take(2_097_153).read_to_string(&mut source).map_err(|e|e.to_string())?;
         if source.len()>2_097_152{return Err("Source exceeds 2 MiB".into());}
-        self.tabs.push(Tab{path,saved:source.clone(),source});self.active=self.tabs.len()-1;Ok(())
+        self.tabs.push(Tab{path,saved:source.clone(),source,agent_backup:None});self.active=self.tabs.len()-1;Ok(())
     }
     pub fn show(&mut self,ui:&mut egui::Ui){
         if let Some(session)=&mut self.lsp{
@@ -51,6 +51,16 @@ impl Workspace {
         let mut close=false;
         if let Some(tab)=self.tabs.get_mut(self.active){
             ui.label(tab.path.display().to_string());
+            if let Some(previous)=&tab.agent_backup{
+                ui.collapsing("AI revision review",|ui|{
+                    let (removed,added)=changed_lines(previous,&tab.source);
+                    ui.label(format!("Changed region: {removed} old lines / {added} new lines"));
+                    egui::ScrollArea::vertical().max_height(180.).show(ui,|ui|{ui.monospace(previous);});
+                });
+                if ui.button("Restore pre-AI source (unsaved)").clicked(){
+                    if let Some(previous)=tab.agent_backup.take(){tab.source=previous;self.status="Previous source restored; save to apply".into();}
+                }
+            }
             ui.horizontal(|ui|{
                 if ui.button("Save source").clicked(){
                     let result=(||{
@@ -223,3 +233,11 @@ mod tests{use super::*;#[test]fn preserves_unicode(){let s="fn main() { let 零�
 
 #[cfg(test)]
 mod lexer_tests{use super::*;#[test]fn nested_comments(){assert_eq!(token("/* a /* b */ c */ fn"),(17,3));}#[test]fn raw_strings(){let s="r#\"中文\"#";assert_eq!(token(s),(s.len(),2));}#[test]fn escaped_string(){let s="\"a\\\"b\"";assert_eq!(token(s),(s.len(),2));}}
+
+fn changed_lines(before:&str,after:&str)->(usize,usize){
+    let a:Vec<_>=before.lines().collect();let b:Vec<_>=after.lines().collect();
+    let prefix=a.iter().zip(&b).take_while(|(x,y)|x==y).count();
+    let suffix=a[prefix..].iter().rev().zip(b[prefix..].iter().rev()).take_while(|(x,y)|x==y).count();
+    (a.len()-prefix-suffix,b.len()-prefix-suffix)
+}
+#[cfg(test)]mod agent_revision_tests{use super::*;#[test]fn changed_region(){assert_eq!(changed_lines("a\nb\nc","a\nx\ny\nc"),(1,2));assert_eq!(changed_lines("a","a"),(0,0));}}
