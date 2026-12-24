@@ -545,6 +545,7 @@ impl eframe::App for TesseraApp {
                 if ui.button("Fit").clicked(){self.viewer.fit();}
                 if ui.button("−").on_hover_text("Zoom out").clicked(){self.viewer.zoom_by(0.8);}
                 if ui.button("+").on_hover_text("Zoom in").clicked(){self.viewer.zoom_by(1.25);}
+                ui.checkbox(&mut self.viewer.perspective,"Perspective");
                 if ui.button("Iso").clicked(){self.viewer.standard_view(-std::f32::consts::FRAC_PI_4,std::f32::consts::FRAC_PI_6);}
                 ui.checkbox(&mut self.viewer.show_edges,"Edges");
                 if ui.button("Clear selection").clicked(){self.viewer.selected_face=None;self.viewer.selected_solid_faces.clear();}
