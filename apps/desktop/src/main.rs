@@ -41,6 +41,7 @@ struct TesseraApp {
     native_path: String,
     native_view: bool,
     native_build: native_build::Build,
+    build_snapshot: Option<Vec<(std::path::PathBuf,String)>>,
     rust_editor: rust_editor::Workspace,
     show_rust: bool,
 }
@@ -77,6 +78,7 @@ impl TesseraApp {
             native_path: String::new(),
             native_view: false,
             native_build: native_build::Build::default(),
+            build_snapshot: None,
             rust_editor: rust_editor::Workspace::default(),
             show_rust: false,
         };
@@ -161,10 +163,14 @@ impl TesseraApp {
 impl eframe::App for TesseraApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if let Some(result)=self.native_build.poll() {
-            match result {
+            let snapshot=self.build_snapshot.take();
+            let current=self.rust_editor.saved_snapshot();
+            if snapshot.as_ref()!=current.as_ref().ok() || snapshot.is_none(){
+                self.status="Build source changed; previous model retained".into();
+            }else{match result {
                 Ok(path)=>{match self.rust_editor.verify_saved(){Ok(())=>{self.native_path=path.to_string_lossy().into_owned();self.open_native();},Err(e)=>{self.status=format!("Build output not applied: {e}");}}}
                 Err(e)=>{self.status=format!("{e}; previous model retained");},
-            }
+            }}
         }
         if self.native_build.running(){ctx.request_repaint_after(std::time::Duration::from_millis(100));}
         egui::TopBottomPanel::top("tessera-top").show(ctx, |ui| {
@@ -318,7 +324,9 @@ impl eframe::App for TesseraApp {
             ui.collapsing("Native Rust model output", |ui| {
                 let source_check=self.rust_editor.verify_saved();
                 if let Err(error)=&source_check{ui.label(error);}
+                let was_running=self.native_build.running();
                 self.native_build.show(ui,source_check.is_err());
+                if !was_running&&self.native_build.running(){self.build_snapshot=self.rust_editor.saved_snapshot().ok();}
                 if let Some(loc)=self.native_build.take_jump(){self.show_rust=true;self.layout.show_source=true;self.rust_editor.navigate(loc.path,loc.line,loc.column);}
                 ui.label("OCCT binary B-Rep file");
                 ui.text_edit_singleline(&mut self.native_path);
