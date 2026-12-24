@@ -1,7 +1,7 @@
 //! Multi-file local Rust editor. Opening a file never executes it.
 use std::{path::PathBuf,io::Read};
 #[derive(Default)]
-pub struct Workspace { path:String, tabs:Vec<Tab>, active:usize, status:String, jump:Option<(usize,usize)> }
+pub struct Workspace { path:String, tabs:Vec<Tab>, active:usize, status:String, jump:Option<(usize,usize)>, lsp:Option<crate::lsp::Session>, lsp_root:String, lsp_trust:bool }
 struct Tab { path:PathBuf, source:String, saved:String }
 impl Workspace {
     pub fn dirty(&self)->bool{self.tabs.iter().any(|t|t.source!=t.saved)}
@@ -17,6 +17,23 @@ impl Workspace {
         self.tabs.push(Tab{path,saved:source.clone(),source});self.active=self.tabs.len()-1;Ok(())
     }
     pub fn show(&mut self,ui:&mut egui::Ui){
+        if let Some(session)=&mut self.lsp{
+            if let Err(e)=session.poll(){self.status=e;self.lsp=None;}
+        }
+        ui.collapsing("Rust language server",|ui|{
+            if let Some(session)=&self.lsp{
+                ui.label(if session.ready{"rust-analyzer initialized"}else{"Initializing rust-analyzer…"});
+                if ui.button("Stop").clicked(){self.lsp=None;self.lsp_trust=false;}
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+            }else{
+                ui.label("Trusted Cargo workspace directory");
+                if ui.text_edit_singleline(&mut self.lsp_root).changed(){self.lsp_trust=false;}
+                ui.checkbox(&mut self.lsp_trust,"Trust workspace (not sandboxed)");
+                if ui.add_enabled(self.lsp_trust,egui::Button::new("Start rust-analyzer")).clicked(){
+                    match crate::lsp::Session::start(std::path::Path::new(&self.lsp_root)){Ok(s)=>self.lsp=Some(s),Err(e)=>self.status=e}
+                }
+            }
+        });
         ui.horizontal(|ui|{ui.text_edit_singleline(&mut self.path);if ui.button("Open .rs").clicked(){self.status=self.open().err().unwrap_or_default();}});
         egui::ScrollArea::horizontal().show(ui,|ui|{ui.horizontal(|ui|{
             for (i,t) in self.tabs.iter().enumerate(){

@@ -47,3 +47,48 @@ mod tests{
     #[test]fn reject_duplicate(){assert!(receive(&mut b"Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}".as_slice()).is_err());}
     #[test]fn utf16(){assert_eq!(position("a😀\n零件",2),(0,3));assert_eq!(position("a😀\n零件",4),(1,1));}
 }
+
+use std::{path::Path,process::{Child,ChildStdin,Command,Stdio},sync::mpsc::{self,Receiver}};
+use serde_json::{Value,json};
+pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool}
+impl Session{
+    pub fn start(root:&Path)->Result<Self,String>{
+        let root=root.canonicalize().map_err(|e|e.to_string())?;
+        let uri=file_uri(&root)?;
+        let mut child=Command::new("rust-analyzer").current_dir(&root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e|format!("Cannot launch rust-analyzer: {e}"))?;
+        let input=child.stdin.take().ok_or("Missing server stdin")?;
+        let output=child.stdout.take().ok_or("Missing server stdout")?;
+        let(tx,events)=mpsc::sync_channel(64);
+        std::thread::spawn(move||{
+            let mut reader=std::io::BufReader::new(output);
+            loop{match receive(&mut reader){Ok(Some(v))=>{if tx.send(Ok(v)).is_err(){break;}},Ok(None)=>break,Err(e)=>{let _=tx.send(Err(e));break;}}}
+        });
+        let mut session=Self{child,input,events,ready:false};
+        send(&mut session.input,&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":std::process::id(),"rootUri":uri,"capabilities":{"general":{"positionEncodings":["utf-16"]}},"initializationOptions":{"cargo":{"buildScripts":{"enable":false}},"procMacro":{"enable":false}}}}))?;
+        Ok(session)
+    }
+    pub fn poll(&mut self)->Result<(),String>{
+        for _ in 0..32{
+            let v=match self.events.try_recv(){Ok(v)=>v?,Err(mpsc::TryRecvError::Empty)=>break,Err(mpsc::TryRecvError::Disconnected)=>return Err("Language server disconnected".into())};
+            if v["id"]==1&&v.get("method").is_none()&&!self.ready{
+                if let Some(e)=v.get("error"){return Err(e.to_string());}
+                if v.get("result").is_none(){return Err("Invalid initialize response".into());}
+                send(&mut self.input,&json!({"jsonrpc":"2.0","method":"initialized","params":{}}))?;
+                self.ready=true;
+            }else if let (Some(id),Some(_))=(v.get("id"),v.get("method")){
+                send(&mut self.input,&json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Unsupported client request"}}))?;
+            }
+        }
+        if let Some(status)=self.child.try_wait().map_err(|e|e.to_string())?{return Err(format!("Language server exited: {status}"));}
+        Ok(())
+    }
+}
+impl Drop for Session{fn drop(&mut self){let _=self.child.kill();let _=self.child.wait();}}
+fn file_uri(path:&Path)->Result<String,String>{
+    let raw=path.to_str().ok_or("Non-Unicode workspace path")?.replace('\\',"/");
+    let raw=raw.strip_prefix("//?/").unwrap_or(&raw);
+    if raw.starts_with("UNC/")||raw.starts_with("//"){return Err("UNC workspace paths are not supported yet".into());}
+    let mut uri=String::from(if raw.starts_with('/'){"file://"}else{"file:///"});
+    for b in raw.bytes(){if b.is_ascii_alphanumeric()||matches!(b,b'/'|b':'|b'-'|b'_'|b'.'|b'~'){uri.push(b as char);}else{uri.push_str(&format!("%{b:02X}"));}}
+    Ok(uri)
+}
