@@ -3,6 +3,8 @@ use std::{fs, path::Path};
 use serde::{Deserialize, Serialize};
 use tessera_geometry::ModelDefinition;
 
+pub mod parameters;
+
 pub const PROJECT_VERSION: u32 = 1;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
