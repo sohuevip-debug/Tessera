@@ -8,12 +8,15 @@ use tessera_viewer::ViewerState;
 
 mod theme;
 mod editor;
+mod workbench;
 
 struct TesseraApp {
     dark: bool,
     show_project: bool,
     show_agent: bool,
     source_width: f32,
+    layout: workbench::Layout,
+    layout_path: std::path::PathBuf,
     evaluated_source: String,
     project: Project,
     source: String,
@@ -27,15 +30,19 @@ struct TesseraApp {
 
 impl TesseraApp {
     fn new(ctx: &eframe::CreationContext<'_>) -> Self {
-        theme::apply(&ctx.egui_ctx, true);
+        let layout_path = workbench::path();
+        let layout = workbench::Layout::load(&layout_path).unwrap_or_default();
+        theme::apply(&ctx.egui_ctx, layout.dark);
         if let Some(state) = &ctx.wgpu_render_state { tessera_viewer::initialize(state); }
         let project = Project::default();
         let source = project.to_json().expect("valid built-in project");
         let mut app = Self {
-            dark: true,
-            show_project: true,
-            show_agent: true,
-            source_width: 420.0,
+            dark: layout.dark,
+            show_project: layout.show_project,
+            show_agent: layout.show_agent,
+            source_width: layout.source_width,
+            layout,
+            layout_path,
             evaluated_source: String::new(),
             project,
             source,
@@ -124,6 +131,13 @@ impl eframe::App for TesseraApp {
                 ui.checkbox(&mut self.viewer.show_edges, "Edges");
                 ui.checkbox(&mut self.show_project, "Project");
                 ui.checkbox(&mut self.show_agent, "Agent");
+                if ui.button("Save layout").clicked() {
+                    self.layout.dark = self.dark;
+                    self.layout.show_project = self.show_project;
+                    self.layout.show_agent = self.show_agent;
+                    self.layout.source_width = self.source_width;
+                    self.status = match self.layout.save(&self.layout_path) { Ok(()) => "Workbench layout saved".into(), Err(e) => format!("Layout save failed: {e}") };
+                }
                 if ui.checkbox(&mut self.dark, "Dark").changed() { theme::apply(ctx, self.dark); }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(RichText::new("cadrum / OCCT 8.0.2  •  wgpu").small().color(Color32::GRAY));
@@ -134,10 +148,11 @@ impl eframe::App for TesseraApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&self.status).small());
                 ui.separator();
-                ui.label("Phase 0  •  Agent not connected  •  GPU shading (parity pending)");
+                ui.label("Phase 2  •  Agent not connected  •  GPU shading (parity pending)");
             });
         });
-        if self.show_project { egui::SidePanel::left("tessera-project").resizable(true).default_width(210.0).show(ctx, |ui| {
+        if self.show_project { egui::SidePanel::left("tessera-project").resizable(true).default_width(self.layout.project_width).show(ctx, |ui| {
+            self.layout.project_width = ui.max_rect().width();
             ui.heading("Project");
             ui.separator();
             ui.label("Project path");
@@ -161,7 +176,8 @@ impl eframe::App for TesseraApp {
             ui.label(RichText::new("Docking & history are not ported yet").weak().small());
         });
         }
-        if self.show_agent { egui::SidePanel::right("tessera-agent").resizable(true).default_width(280.0).show(ctx, |ui| {
+        if self.show_agent { egui::SidePanel::right("tessera-agent").resizable(true).default_width(self.layout.agent_width).show(ctx, |ui| {
+            self.layout.agent_width = ui.max_rect().width();
             ui.heading("AI Assistant");
             ui.separator();
             ui.label("Tau Agent / model provider");

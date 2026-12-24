@@ -11,3 +11,6 @@ tessera-project = { path = "../../packages/core/project" }
 tessera-runtime = { path = "../../packages/runtime" }
 tessera-cadrum = { path = "../../packages/plugins/cadrum" }
 tessera-viewer = { path = "../../packages/viewer" }
+
+serde.workspace = true
+serde_json.workspace = true

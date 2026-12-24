@@ -1,0 +1,53 @@
+//! Versioned native workbench preferences. Not a Tau layout.json interchange format.
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    version: u32,
+    pub dark: bool,
+    pub show_project: bool,
+    pub show_agent: bool,
+    pub source_width: f32,
+    pub project_width: f32,
+    pub agent_width: f32,
+}
+impl Default for Layout {
+    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0 } }
+}
+pub fn path() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Tessera").join("workbench").join("layout.json")
+}
+impl Layout {
+    fn decode(bytes: &[u8]) -> Result<Self,String> {
+        if bytes.len()>65536 { return Err("Layout exceeds 64 KiB".into()); }
+        let mut v: Self = serde_json::from_slice(bytes).map_err(|e|e.to_string())?;
+        if v.version != 1 { return Err("Unsupported layout version".into()); }
+        for width in [&mut v.source_width,&mut v.project_width,&mut v.agent_width] {
+            if !width.is_finite() { return Err("Invalid pane width".into()); }
+            *width = width.clamp(120.0,1200.0);
+        }
+        Ok(v)
+    }
+    pub fn load(path: &Path) -> Result<Self,String> {
+        let file = std::fs::File::open(path).map_err(|e|e.to_string())?;
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        file.take(65537).read_to_end(&mut bytes).map_err(|e|e.to_string())?;
+        Self::decode(&bytes)
+    }
+    pub fn save(&self,path: &Path) -> Result<(),String> {
+        if path.exists() { Self::load(path)?; } // preserve invalid or newer files
+        if let Some(parent)=path.parent() { std::fs::create_dir_all(parent).map_err(|e|e.to_string())?; }
+        let bytes=serde_json::to_vec_pretty(self).map_err(|e|e.to_string())?;
+        Self::decode(&bytes)?;
+        std::fs::write(path,bytes).map_err(|e|e.to_string())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn roundtrip() { let v=Layout::default(); assert_eq!(Layout::decode(&serde_json::to_vec(&v).unwrap()).unwrap().source_width,420.0); }
+    #[test] fn rejects_newer_version() { let mut v=Layout::default(); v.version=2; assert!(Layout::decode(&serde_json::to_vec(&v).unwrap()).is_err()); }
+    #[test] fn rejects_oversized() { assert!(Layout::decode(&vec![0;65537]).is_err()); }
+}
