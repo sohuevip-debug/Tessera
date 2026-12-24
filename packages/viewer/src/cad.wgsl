@@ -9,7 +9,8 @@ fn rotate(p: vec3<f32>) -> vec3<f32> {
 }
 fn project(p: vec3<f32>, bias: f32) -> vec4<f32> {
     let q = rotate(p-camera.center.xyz);
-    return vec4<f32>(q.x*camera.projection.x+camera.pan.x,q.y*camera.projection.y+camera.pan.y,0.5-q.z*camera.projection.z-bias,1.0);
+    let w = 1.0-q.z*camera.projection.w;
+    return vec4<f32>(q.x*camera.projection.x+camera.pan.x*w,q.y*camera.projection.y+camera.pan.y*w,0.5-q.z*camera.projection.z-bias*w,w);
 }
 @vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) selected: f32) -> Out {
     return Out(project(p,0.0),rotate(n),selected);
