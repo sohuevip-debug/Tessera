@@ -21,15 +21,32 @@ pub struct Layout {
     pub show_source: bool,
     #[serde(default)]
     pub recent_projects: Vec<PathBuf>,
+    #[serde(default)]
+    pub tabbed_panes: bool,
+    #[serde(default)]
+    pub active_left: usize,
+    #[serde(default)]
+    pub active_right: usize,
 }
 fn default_true()->bool{true}
 impl Default for Layout {
-    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0, source_right:false, project_right:false, agent_left:false, show_source:true, recent_projects:Vec::new() } }
+    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0, source_right:false, project_right:false, agent_left:false, show_source:true, recent_projects:Vec::new(), tabbed_panes:false, active_left:0, active_right:2 } }
 }
 pub fn path() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Tessera").join("workbench").join("layout.json")
 }
 impl Layout {
+    pub fn groups(&self)->[Vec<usize>;2]{
+        let mut groups=[Vec::new(),Vec::new()];
+        for (id,visible,right) in [(0,self.show_project,self.project_right),(1,self.show_source,self.source_right),(2,self.show_agent,!self.agent_left)]{if visible{groups[right as usize].push(id);}}
+        groups
+    }
+    pub fn active_panes(&self)->[bool;3]{
+        if !self.tabbed_panes{return [self.show_project,self.show_source,self.show_agent];}
+        let mut visible=[false;3];
+        for (group,active) in self.groups().iter().zip([self.active_left,self.active_right]){if let Some(id)=group.iter().find(|id|**id==active).or_else(||group.first()){visible[*id]=true;}}
+        visible
+    }
     pub fn remember_project(&mut self,path:&Path){
         if let Ok(path)=path.canonicalize(){
             self.recent_projects.retain(|p|p!=&path);
@@ -74,6 +91,7 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn grouped_tabs(){let mut v=Layout::default();v.tabbed_panes=true;v.active_left=1;assert_eq!(v.active_panes(),[false,true,true]);v.show_source=false;assert_eq!(v.active_panes(),[true,false,true]);}
     #[test] fn viewport_budget(){let v=Layout::default();let w=v.fitted_widths(950.0);assert!(w.iter().sum::<f32>()<=630.01);}
     #[test] fn hidden_panes_use_no_budget(){let mut v=Layout::default();v.show_agent=false;assert_eq!(v.fitted_widths(1440.0)[2],0.0);}
     #[test] fn roundtrip() { let v=Layout::default(); assert_eq!(Layout::decode(&serde_json::to_vec(&v).unwrap()).unwrap().source_width,420.0); }
