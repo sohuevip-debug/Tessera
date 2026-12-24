@@ -115,6 +115,11 @@ impl TesseraApp {
         }
     }
 
+    fn persist_recent_projects(&mut self) {
+        let mut persisted=if self.layout_path.exists(){match workbench::Layout::load(&self.layout_path){Ok(v)=>v,Err(e)=>{self.status.push_str(&format!("; recent projects not saved: {e}"));return;}}}else{workbench::Layout::default()};
+        persisted.recent_projects=self.layout.recent_projects.clone();
+        if let Err(e)=persisted.save(&self.layout_path){self.status.push_str(&format!("; recent projects not saved: {e}"));}
+    }
     fn save(&mut self) {
         match Project::from_json(&self.source).and_then(|p| p.save(Path::new(&self.project_path))) {
             Ok(()) => {
@@ -124,6 +129,7 @@ impl TesseraApp {
                 self.status=if self.source==self.evaluated_source && self.runtime.status==EvaluationStatus::Ready {
                     match self.history.save(&path) { Ok(())=>format!("Saved {} and revision history",self.project_path), Err(e)=>format!("Project saved; history save failed: {e}") }
                 } else { format!("Saved {} (unbuilt source; history not saved)",self.project_path) };
+                self.persist_recent_projects();
             },
             Err(e) => self.status = format!("Save failed: {e}"),
         }
@@ -153,6 +159,7 @@ impl TesseraApp {
                 self.layout.remember_project(Path::new(&self.project_path));
                 self.history = history::History::load(&history::History::sidecar(Path::new(&self.project_path)), &self.source).unwrap_or_else(|_| history::History::new(self.source.clone()));
                 self.evaluate();
+                self.persist_recent_projects();
             }
             Err(e) => self.status = format!("Open failed: {e}"),
         }
