@@ -61,6 +61,7 @@ impl Workspace {
             });
             let jump=self.jump.take();
             let mut hover_requested=false;
+            let signature_requested=ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Function parameters")).clicked();
             let mut completion_requested=false;
             if ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Completion candidates")).clicked(){completion_requested=true;}
             if ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Documentation at cursor")).clicked(){hover_requested=true;}
@@ -78,6 +79,7 @@ impl Workspace {
                     output.response.request_focus();
                 }});
             if completion_requested{if let Some(session)=&mut self.lsp{if let Err(e)=session.request_completion(&tab.path,&tab.source,self.cursor){self.status=e;}}}
+            if signature_requested{if let Some(session)=&mut self.lsp{if let Err(e)=session.request_signature(&tab.path,&tab.source,self.cursor){self.status=e;}}}
             if hover_requested{if let Some(session)=&mut self.lsp{if let Err(e)=session.request_hover(&tab.path,&tab.source,self.cursor){self.status=e;}}}
         }
         if close{self.tabs.remove(self.active);self.active=self.active.min(self.tabs.len().saturating_sub(1));}
@@ -94,6 +96,7 @@ impl Workspace {
                     });
                 });
             }
+            if !session.signatures.is_empty(){ui.collapsing("Function signatures",|ui|{for signature in &session.signatures{ui.monospace(signature);}});}
             if let Some(doc)=&session.hover{ui.collapsing("Rust documentation",|ui|{egui::ScrollArea::vertical().max_height(220.).show(ui,|ui|{ui.label(doc);});});}
             ui.collapsing("Language diagnostics",|ui|{
                 egui::ScrollArea::vertical().max_height(180.).show(ui,|ui|{

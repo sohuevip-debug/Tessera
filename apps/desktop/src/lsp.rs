@@ -50,7 +50,7 @@ mod tests{
 
 use std::{path::Path,process::{Child,ChildStdin,Command,Stdio},sync::mpsc::{self,Receiver}};
 use serde_json::{Value,json};
-pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, next_id:i64, pending:Option<i64>, completion_id:Option<i64>, pub completions:Vec<Value>, completion_context:Option<(String,String,usize)>, pub hover:Option<String>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<String>>}
+pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, next_id:i64, pending:Option<i64>, completion_id:Option<i64>, pub completions:Vec<Value>, completion_context:Option<(String,String,usize)>, pub hover:Option<String>, signature_id:Option<i64>, pub signatures:Vec<String>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<String>>}
 impl Session{
     pub fn start(root:&Path)->Result<Self,String>{
         let root=root.canonicalize().map_err(|e|e.to_string())?;
@@ -63,7 +63,7 @@ impl Session{
             let mut reader=std::io::BufReader::new(output);
             loop{match receive(&mut reader){Ok(Some(v))=>{if tx.send(Ok(v)).is_err(){break;}},Ok(None)=>break,Err(e)=>{let _=tx.send(Err(e));break;}}}
         });
-        let mut session=Self{child,input,events,ready:false,next_id:2,pending:None,completion_id:None,completions:Vec::new(),completion_context:None,hover:None,documents:Default::default(),diagnostics:Default::default()};
+        let mut session=Self{child,input,events,ready:false,next_id:2,pending:None,completion_id:None,completions:Vec::new(),completion_context:None,hover:None,signature_id:None,signatures:Vec::new(),documents:Default::default(),diagnostics:Default::default()};
         send(&mut session.input,&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":std::process::id(),"rootUri":uri,"capabilities":{"general":{"positionEncodings":["utf-16"]}},"initializationOptions":{"cargo":{"buildScripts":{"enable":false}},"procMacro":{"enable":false}}}}))?;
         Ok(session)
     }
@@ -112,6 +112,15 @@ impl Session{
         let result=apply_edits(source,&edits)?;
         self.completions.clear();self.completion_context=None;Ok(result)
     }
+    pub fn request_signature(&mut self,path:&Path,source:&str,index:usize)->Result<(),String>{
+        if !self.ready{return Err("Language server not ready".into());}
+        let uri=file_uri(path)?;
+        if !self.documents.get(&uri).is_some_and(|(_,text)|text==source){return Err("Wait for document synchronization".into());}
+        let (line,character)=position(source,index);
+        let id=self.next_id;self.next_id+=1;
+        send(&mut self.input,&json!({"jsonrpc":"2.0","id":id,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":uri},"position":{"line":line,"character":character}}}))?;
+        self.signature_id=Some(id);self.signatures.clear();Ok(())
+    }
     pub fn request_hover(&mut self,path:&Path,source:&str,index:usize)->Result<(),String>{
         if !self.ready{return Err("Language server not ready".into());}
         let uri=file_uri(path)?;
@@ -134,6 +143,15 @@ impl Session{
                 if v.get("result").is_none(){return Err("Invalid initialize response".into());}
                 send(&mut self.input,&json!({"jsonrpc":"2.0","method":"initialized","params":{}}))?;
                 self.ready=true;
+            }else if self.signature_id.is_some()&&v["id"].as_i64()==self.signature_id&&v.get("method").is_none(){
+                self.signature_id=None;
+                let result=&v["result"];
+                let active=result["activeSignature"].as_u64().unwrap_or(0) as usize;
+                self.signatures=result["signatures"].as_array().map(|items|items.iter().take(32).enumerate().filter_map(|(i,item)|item["label"].as_str().map(|label|{
+                    let parameter=item["activeParameter"].as_u64().or_else(||result["activeParameter"].as_u64());
+                    let hint=if i==active{parameter.map(|p|format!(" [parameter {}]",p+1)).unwrap_or_default()}else{String::new()};
+                    format!("{}{}{}",if i==active{"▶ "}else{""},label,hint)
+                })).collect()).unwrap_or_default();
             }else if self.completion_id.is_some()&&v["id"].as_i64()==self.completion_id&&v.get("method").is_none(){
                 self.completion_id=None;
                 let result=&v["result"];
