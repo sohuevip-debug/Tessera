@@ -134,13 +134,18 @@ impl TesseraApp {
     }
 
     fn open_native(&mut self) {
+        // Commit the new native model only after exact geometry and mesh evaluation succeed.
+        let mut candidate=DocumentRuntime::new(CadrumKernel::default());
         let result=File::open(&self.native_path).map_err(|e|e.to_string()).and_then(|mut file|{
-            self.runtime.evaluate_native(|k|k.load_brep(&mut file))
+            candidate.evaluate_native(|k|k.load_brep(&mut file))
         });
-        self.viewer.selected_face=None;self.viewer.selected_solid_faces.clear();self.viewer.hidden_faces.clear();
         match result {
-            Ok(())=>{self.native_view=true;self.viewer.reset();self.status=format!("Native B-Rep: {}",self.native_path);}
-            Err(e)=>{self.native_view=false;self.runtime=DocumentRuntime::new(CadrumKernel::default());self.status=format!("Native B-Rep load failed: {e}");}
+            Ok(())=>{
+                self.runtime=candidate;
+                self.viewer.selected_face=None;self.viewer.selected_solid_faces.clear();self.viewer.hidden_faces.clear();
+                self.native_view=true;self.viewer.reset();self.status=format!("Native B-Rep: {}",self.native_path);
+            }
+            Err(e)=>{self.status=format!("Native B-Rep load failed; previous model retained: {e}");}
         }
     }
     fn export(&mut self) {
@@ -158,7 +163,7 @@ impl eframe::App for TesseraApp {
         if let Some(result)=self.native_build.poll() {
             match result {
                 Ok(path)=>{self.native_path=path.to_string_lossy().into_owned();self.open_native();}
-                Err(e)=>{self.native_view=false;self.runtime=DocumentRuntime::new(CadrumKernel::default());self.viewer.selected_face=None;self.viewer.selected_solid_faces.clear();self.viewer.hidden_faces.clear();self.status=e;},
+                Err(e)=>{self.status=format!("{e}; previous model retained");},
             }
         }
         if self.native_build.running(){ctx.request_repaint_after(std::time::Duration::from_millis(100));}
@@ -224,7 +229,7 @@ impl eframe::App for TesseraApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&self.status).small());
                 ui.separator();
-                ui.label("Phase 3  •  Agent not connected  •  GPU shading (parity pending)");
+                ui.label("Phase 3  •  AI provider configurable  •  GPU shading (parity pending)");
             });
         });
         if self.show_project { (if self.layout.project_right{egui::SidePanel::right("tessera-project-right")}else{egui::SidePanel::left("tessera-project")}).resizable(true).default_width(self.layout.project_width).show(ctx, |ui| {
