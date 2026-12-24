@@ -14,6 +14,7 @@ mod files;
 mod parameter_editor;
 mod native_build;
 mod rust_editor;
+mod lsp;
 
 struct TesseraApp {
     dark: bool,
