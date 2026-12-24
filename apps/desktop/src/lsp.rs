@@ -50,7 +50,7 @@ mod tests{
 
 use std::{path::Path,process::{Child,ChildStdin,Command,Stdio},sync::mpsc::{self,Receiver}};
 use serde_json::{Value,json};
-pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, next_id:i64, pending:Option<i64>, completion_id:Option<i64>, pub completions:Vec<Value>, completion_context:Option<(String,String,usize)>, pub hover:Option<String>, signature_id:Option<i64>, pub signatures:Vec<String>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<String>>}
+pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, next_id:i64, pending:Option<i64>, completion_id:Option<i64>, pub completions:Vec<Value>, completion_context:Option<(String,String,usize)>, pub hover:Option<String>, signature_id:Option<i64>, pub signatures:Vec<String>, definition_id:Option<i64>, pub definitions:Vec<(std::path::PathBuf,usize,usize)>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<String>>}
 impl Session{
     pub fn start(root:&Path)->Result<Self,String>{
         let root=root.canonicalize().map_err(|e|e.to_string())?;
@@ -63,7 +63,7 @@ impl Session{
             let mut reader=std::io::BufReader::new(output);
             loop{match receive(&mut reader){Ok(Some(v))=>{if tx.send(Ok(v)).is_err(){break;}},Ok(None)=>break,Err(e)=>{let _=tx.send(Err(e));break;}}}
         });
-        let mut session=Self{child,input,events,ready:false,next_id:2,pending:None,completion_id:None,completions:Vec::new(),completion_context:None,hover:None,signature_id:None,signatures:Vec::new(),documents:Default::default(),diagnostics:Default::default()};
+        let mut session=Self{child,input,events,ready:false,next_id:2,pending:None,completion_id:None,completions:Vec::new(),completion_context:None,hover:None,signature_id:None,signatures:Vec::new(),definition_id:None,definitions:Vec::new(),documents:Default::default(),diagnostics:Default::default()};
         send(&mut session.input,&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":std::process::id(),"rootUri":uri,"capabilities":{"general":{"positionEncodings":["utf-16"]}},"initializationOptions":{"cargo":{"buildScripts":{"enable":false}},"procMacro":{"enable":false}}}}))?;
         Ok(session)
     }
@@ -112,6 +112,15 @@ impl Session{
         let result=apply_edits(source,&edits)?;
         self.completions.clear();self.completion_context=None;Ok(result)
     }
+    pub fn request_definition(&mut self,path:&Path,source:&str,index:usize)->Result<(),String>{
+        if !self.ready{return Err("Language server not ready".into());}
+        let uri=file_uri(path)?;
+        if !self.documents.get(&uri).is_some_and(|(_,text)|text==source){return Err("Wait for document synchronization".into());}
+        let (line,character)=position(source,index);
+        let id=self.next_id;self.next_id+=1;
+        send(&mut self.input,&json!({"jsonrpc":"2.0","id":id,"method":"textDocument/definition","params":{"textDocument":{"uri":uri},"position":{"line":line,"character":character}}}))?;
+        self.definition_id=Some(id);self.definitions.clear();Ok(())
+    }
     pub fn request_signature(&mut self,path:&Path,source:&str,index:usize)->Result<(),String>{
         if !self.ready{return Err("Language server not ready".into());}
         let uri=file_uri(path)?;
@@ -143,6 +152,17 @@ impl Session{
                 if v.get("result").is_none(){return Err("Invalid initialize response".into());}
                 send(&mut self.input,&json!({"jsonrpc":"2.0","method":"initialized","params":{}}))?;
                 self.ready=true;
+            }else if self.definition_id.is_some()&&v["id"].as_i64()==self.definition_id&&v.get("method").is_none(){
+                self.definition_id=None;
+                let result=&v["result"];
+                let items=result.as_array().map(|a|a.as_slice()).unwrap_or_else(||std::slice::from_ref(result));
+                self.definitions=items.iter().take(64).filter_map(|item|{
+                    let uri=item["uri"].as_str().or_else(||item["targetUri"].as_str())?;
+                    let range=item.get("range").or_else(||item.get("targetSelectionRange"))?;
+                    let line=usize::try_from(range["start"]["line"].as_u64()?).ok()?;
+                    let column=usize::try_from(range["start"]["character"].as_u64()?).ok()?;
+                    Some((uri_path(uri)?,line,column))
+                }).collect();
             }else if self.signature_id.is_some()&&v["id"].as_i64()==self.signature_id&&v.get("method").is_none(){
                 self.signature_id=None;
                 let result=&v["result"];
@@ -218,3 +238,21 @@ fn apply_edits(source:&str,edits:&[&Value])->Result<String,String>{
 }
 #[cfg(test)]
 mod edit_tests{use super::*;#[test]fn unicode_edit(){let e=json!({"range":{"start":{"line":0,"character":1},"end":{"line":0,"character":3}},"newText":"x"});assert_eq!(apply_edits("a😀b",&[&e]).unwrap(),"axb");}}
+
+fn uri_path(uri:&str)->Option<std::path::PathBuf>{
+    let raw=uri.strip_prefix("file:///")?;
+    let mut bytes=Vec::new();let mut i=0;let b=raw.as_bytes();
+    while i<b.len(){
+        if b[i]==b'%'{
+            let hex=std::str::from_utf8(b.get(i+1..i+3)?).ok()?;
+            bytes.push(u8::from_str_radix(hex,16).ok()?);i+=3;
+        }else{bytes.push(b[i]);i+=1;}
+    }
+    let s=String::from_utf8(bytes).ok()?;
+    if s.contains('\0'){return None;}
+    #[cfg(windows)]
+    let path=std::path::PathBuf::from(s);
+    #[cfg(not(windows))]
+    let path=std::path::PathBuf::from(format!("/{s}"));
+    if path.is_absolute(){Some(path)}else{None}
+}

@@ -61,6 +61,7 @@ impl Workspace {
             });
             let jump=self.jump.take();
             let mut hover_requested=false;
+            let definition_requested=ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Go to definition")).clicked();
             let signature_requested=ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Function parameters")).clicked();
             let mut completion_requested=false;
             if ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Completion candidates")).clicked(){completion_requested=true;}
@@ -80,6 +81,7 @@ impl Workspace {
                 }});
             if completion_requested{if let Some(session)=&mut self.lsp{if let Err(e)=session.request_completion(&tab.path,&tab.source,self.cursor){self.status=e;}}}
             if signature_requested{if let Some(session)=&mut self.lsp{if let Err(e)=session.request_signature(&tab.path,&tab.source,self.cursor){self.status=e;}}}
+            if definition_requested{if let Some(session)=&mut self.lsp{if let Err(e)=session.request_definition(&tab.path,&tab.source,self.cursor){self.status=e;}}}
             if hover_requested{if let Some(session)=&mut self.lsp{if let Err(e)=session.request_hover(&tab.path,&tab.source,self.cursor){self.status=e;}}}
         }
         if close{self.tabs.remove(self.active);self.active=self.active.min(self.tabs.len().saturating_sub(1));}
@@ -88,6 +90,7 @@ impl Workspace {
             if let Err(e)=session.sync(&tabs){self.status=e;self.lsp=None;}
         }
         let mut selected_completion=None;
+        let mut definition_jump=None;
         if let Some(session)=&self.lsp{
             if !session.completions.is_empty(){
                 ui.collapsing("Completion candidates",|ui|{
@@ -96,6 +99,11 @@ impl Workspace {
                     });
                 });
             }
+            if !session.definitions.is_empty(){ui.collapsing("Definitions",|ui|{
+                for (path,line,column) in &session.definitions{
+                    if ui.button(format!("{}:{}",path.display(),line+1)).clicked(){definition_jump=Some((path.clone(),*line,*column));}
+                }
+            });}
             if !session.signatures.is_empty(){ui.collapsing("Function signatures",|ui|{for signature in &session.signatures{ui.monospace(signature);}});}
             if let Some(doc)=&session.hover{ui.collapsing("Rust documentation",|ui|{egui::ScrollArea::vertical().max_height(220.).show(ui,|ui|{ui.label(doc);});});}
             ui.collapsing("Language diagnostics",|ui|{
@@ -105,6 +113,19 @@ impl Workspace {
                     }
                 });
             });
+        }
+        if let Some((path,line,column))=definition_jump{
+            self.path=path.to_string_lossy().into_owned();
+            match self.open(){
+                Ok(())=>{
+                    if let Some(tab)=self.tabs.get(self.active){
+                        let text=tab.source.lines().nth(line).unwrap_or("");
+                        let(mut units,mut chars)=(0,0);
+                        for ch in text.chars(){if units+ch.len_utf16()>column{break;}units+=ch.len_utf16();chars+=1;}
+                        self.jump=Some((line.saturating_add(1),chars+1));
+                    }
+                },Err(e)=>self.status=e
+            }
         }
         if let Some(i)=selected_completion{
             if let (Some(session),Some(tab))=(&mut self.lsp,self.tabs.get_mut(self.active)){
