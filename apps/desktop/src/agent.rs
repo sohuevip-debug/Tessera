@@ -1,6 +1,7 @@
 //! Explicit user-initiated remote model requests. Responses are text, never executed.
 use std::{io::Read,sync::mpsc::{self,Receiver},time::Duration};
 use serde_json::{json,Value};
+mod tools;
 pub struct Assistant{endpoint:String,model:String,reply:String,status:String,history:Vec<Value>,receiver:Option<Receiver<Result<String,String>>>}
 impl Default for Assistant{fn default()->Self{Self{endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),history:Vec::new(),receiver:None}}}
 impl Assistant{
@@ -49,10 +50,22 @@ fn request(endpoint:&str,model:&str,history:&[Value])->Result<String,String>{
     let client=reqwest::blocking::Client::builder().timeout(Duration::from_secs(120)).redirect(reqwest::redirect::Policy::none()).build().map_err(|_|"Cannot initialize HTTP client")?;
     let mut messages=vec![json!({"role":"system","content":format!("You are Tessera CAD assistant. Use the supplied SDK reference, do not invent APIs. Return Rust source in a fenced rust block when asked to build a model. Never claim unexecuted code was executed.\n{}",include_str!("agent_sdk.txt"))})];
     messages.extend_from_slice(history);
-    let response=client.post(url).bearer_auth(key).json(&json!({"model":model,"messages":messages})).send().map_err(|_|"Provider request failed")?;
+    for _ in 0..4 {
+    let response=client.post(url.clone()).bearer_auth(&key).json(&json!({"model":model,"messages":messages,"tools":tools::definitions()})).send().map_err(|_|"Provider request failed")?;
     if !response.status().is_success(){return Err(format!("Provider HTTP {}",response.status()));}
     let mut bytes=Vec::new();response.take(2_097_153).read_to_end(&mut bytes).map_err(|_|"Cannot read provider response")?;
     if bytes.len()>2_097_152{return Err("Provider response exceeds 2 MiB".into());}
     let value:Value=serde_json::from_slice(&bytes).map_err(|_|"Invalid provider response")?;
-    value["choices"][0]["message"]["content"].as_str().map(str::to_owned).ok_or_else(||"Provider returned no text".into())
+    let message=&value["choices"][0]["message"];
+    if let Some(calls)=message["tool_calls"].as_array().filter(|v|!v.is_empty()){
+        if calls.len()>8{return Err("Too many tool calls".into());}
+        messages.push(message.clone());
+        for call in calls{
+            let id=call["id"].as_str().ok_or("Missing tool call ID")?;
+            let result=tools::dispatch(&call["function"]);
+            messages.push(json!({"role":"tool","tool_call_id":id,"content":result}));
+        }
+    }else{return message["content"].as_str().map(str::to_owned).ok_or_else(||"Provider returned no text".into());}
+    }
+    Err("Tool iteration limit reached".into())
 }
