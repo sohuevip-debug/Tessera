@@ -11,6 +11,7 @@ mod editor;
 mod workbench;
 mod history;
 mod files;
+mod parameter_editor;
 
 struct TesseraApp {
     dark: bool,
@@ -23,6 +24,7 @@ struct TesseraApp {
     history: history::History,
     show_parameters: bool,
     files: files::WorkspaceFiles,
+    parameter_editor: parameter_editor::Editor,
     project: Project,
     source: String,
     project_path: String,
@@ -52,6 +54,7 @@ impl TesseraApp {
             history: history::History::new(source.clone()),
             show_parameters: true,
             files: files::WorkspaceFiles::default(),
+            parameter_editor: parameter_editor::Editor::default(),
             project,
             source,
             project_path: "tessera-project.json".into(),
@@ -234,8 +237,11 @@ impl eframe::App for TesseraApp {
                                 }
                             }
                         }
-                        if let Ok(values) = tessera_project::parameters::evaluate(&project.parameters) {
-                            for (name,value) in values { ui.label(format!("{name} = {value}")); }
+                        if self.parameter_editor.show(ui, &mut project) {
+                            match project.to_json() {
+                                Ok(source) => self.source = source,
+                                Err(e) => self.status = e,
+                            }
                         }
                         if ui.button("Apply parameters").clicked() { self.evaluate(); }
                     } else { ui.label("Fix source diagnostics before editing parameters."); }
