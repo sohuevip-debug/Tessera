@@ -33,6 +33,8 @@ struct TesseraApp {
     viewer: ViewerState,
     status: String,
     agent_draft: String,
+    native_path: String,
+    native_view: bool,
 }
 
 impl TesseraApp {
@@ -63,12 +65,15 @@ impl TesseraApp {
             viewer: ViewerState::default(),
             status: "Initializing exact OCCT geometry...".into(),
             agent_draft: String::new(),
+            native_path: String::new(),
+            native_view: false,
         };
         app.evaluate();
         app
     }
 
     fn evaluate(&mut self) {
+        self.native_view=false;
         match Project::from_json(&self.source) {
             Ok(project) => {
                 self.project = project;
@@ -116,6 +121,16 @@ impl TesseraApp {
         }
     }
 
+    fn open_native(&mut self) {
+        let result=File::open(&self.native_path).map_err(|e|e.to_string()).and_then(|mut file|{
+            self.runtime.evaluate_native(|k|k.load_brep(&mut file))
+        });
+        self.viewer.selected_face=None;
+        match result {
+            Ok(())=>{self.native_view=true;self.viewer.reset();self.status=format!("Native B-Rep: {}",self.native_path);}
+            Err(e)=>{self.native_view=false;self.runtime=DocumentRuntime::new(CadrumKernel::default());self.status=format!("Native B-Rep load failed: {e}");}
+        }
+    }
     fn export(&mut self) {
         match File::create(&self.step_path)
             .map_err(|e| e.to_string())
@@ -144,7 +159,7 @@ impl eframe::App for TesseraApp {
                 ui.checkbox(&mut self.show_parameters, "Parameters");
                 if ui.button("Save").clicked() || ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) { self.save(); }
                 if ui.button("Open").clicked() { self.open(); }
-                if ui.add_enabled(self.runtime.status == EvaluationStatus::Ready && self.source == self.evaluated_source,
+                if ui.add_enabled(self.runtime.status == EvaluationStatus::Ready && (self.native_view || self.source == self.evaluated_source),
                     egui::Button::new("Export STEP")).clicked() { self.export(); }
                 if ui.button("Fit").clicked() { self.viewer.reset(); }
                 ui.menu_button("View", |ui| {
@@ -247,6 +262,15 @@ impl eframe::App for TesseraApp {
                     } else { ui.label("Fix source diagnostics before editing parameters."); }
                 });
             }
+            ui.collapsing("Native Rust model output", |ui| {
+                ui.label("OCCT binary B-Rep file");
+                ui.text_edit_singleline(&mut self.native_path);
+                if ui.button("Load native model").clicked(){self.open_native();}
+                if self.native_view {
+                    ui.label("Viewing native model, separate from JSON project.");
+                    if ui.button("Return to project model").clicked(){self.evaluate();}
+                }
+            });
             ui.collapsing("Geometry", |ui| {
                 if let Some(mesh) = &self.runtime.artifact {
                     ui.label(format!("B-Rep shape: {}", mesh.solid_id));
@@ -286,7 +310,7 @@ impl eframe::App for TesseraApp {
                 self.source_width = ui.max_rect().width();
         });
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("3D View");
+            ui.heading(if self.native_view {"3D View — native Rust output"} else {"3D View — project"});
             if let Some(id) = self.viewer.selected_face { ui.label(format!("Selected B-Rep face: {id}")); }
             ui.label(RichText::new("Native mesh preview • actual cadrum B-Rep geometry").weak().small());
             ui.separator();
