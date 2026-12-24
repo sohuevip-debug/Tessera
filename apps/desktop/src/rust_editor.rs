@@ -1,0 +1,67 @@
+//! Multi-file local Rust editor. Opening a file never executes it.
+use std::{path::PathBuf,io::Read};
+#[derive(Default)]
+pub struct Workspace { path:String, tabs:Vec<Tab>, active:usize, status:String }
+struct Tab { path:PathBuf, source:String, saved:String }
+impl Workspace {
+    fn open(&mut self)->Result<(),String>{
+        let path=PathBuf::from(&self.path).canonicalize().map_err(|e|e.to_string())?;
+        if path.extension().and_then(|s|s.to_str())!=Some("rs"){return Err("Choose a Rust source file".into());}
+        if let Some(i)=self.tabs.iter().position(|t|t.path==path){self.active=i;return Ok(());}
+        if self.tabs.len()>=32{return Err("Close a tab before opening more than 32 files".into());}
+        let mut source=String::new();
+        std::fs::File::open(&path).map_err(|e|e.to_string())?.take(2_097_153).read_to_string(&mut source).map_err(|e|e.to_string())?;
+        if source.len()>2_097_152{return Err("Source exceeds 2 MiB".into());}
+        self.tabs.push(Tab{path,saved:source.clone(),source});self.active=self.tabs.len()-1;Ok(())
+    }
+    pub fn show(&mut self,ui:&mut egui::Ui){
+        ui.horizontal(|ui|{ui.text_edit_singleline(&mut self.path);if ui.button("Open .rs").clicked(){self.status=self.open().err().unwrap_or_default();}});
+        egui::ScrollArea::horizontal().show(ui,|ui|{ui.horizontal(|ui|{
+            for (i,t) in self.tabs.iter().enumerate(){
+                let name=t.path.file_name().unwrap_or_default().to_string_lossy();
+                if ui.selectable_label(self.active==i,format!("{name}{}",if t.source!=t.saved{" *"}else{""})).clicked(){self.active=i;}
+            }
+        });});
+        let mut close=false;
+        if let Some(tab)=self.tabs.get_mut(self.active){
+            ui.label(tab.path.display().to_string());
+            ui.horizontal(|ui|{
+                if ui.button("Save source").clicked(){
+                    let result=(||{
+                        let disk=std::fs::read_to_string(&tab.path).map_err(|e|e.to_string())?;
+                        if disk!=tab.saved{return Err("File changed externally; refusing overwrite".to_owned());}
+                        std::fs::write(&tab.path,&tab.source).map_err(|e|e.to_string())?;
+                        tab.saved=tab.source.clone();Ok(())
+                    })();
+                    self.status=result.err().unwrap_or_else(||"Source saved".into());
+                }
+                close=ui.add_enabled(tab.source==tab.saved,egui::Button::new("Close")).clicked();
+            });
+            let dark=ui.visuals().dark_mode;
+            let mut layouter=|ui:&egui::Ui,text:&dyn egui::TextBuffer,width:f32|{
+                let mut job=highlight(text.as_str(),dark);job.wrap.max_width=width;ui.fonts_mut(|f|f.layout_job(job))
+            };
+            egui::ScrollArea::both().show(ui,|ui|{ui.add(egui::TextEdit::multiline(&mut tab.source).code_editor().desired_width(f32::INFINITY).layouter(&mut layouter));});
+        }
+        if close{self.tabs.remove(self.active);self.active=self.active.min(self.tabs.len().saturating_sub(1));}
+        ui.label(&self.status);
+    }
+}
+fn highlight(source:&str,dark:bool)->egui::text::LayoutJob{
+    let mut job=egui::text::LayoutJob::default();
+    let normal=if dark{egui::Color32::LIGHT_GRAY}else{egui::Color32::DARK_GRAY};
+    let keyword=if dark{egui::Color32::from_rgb(190,155,240)}else{egui::Color32::from_rgb(100,45,150)};
+    let mut chars=source.char_indices().peekable();
+    while let Some((start,c))=chars.next(){
+        let color=if c.is_alphabetic()||c=='_'{
+            while chars.peek().is_some_and(|(_,x)|x.is_alphanumeric()||*x=='_'){chars.next();}
+            let end=chars.peek().map_or(source.len(),|(i,_)|*i);
+            if matches!(&source[start..end],"fn"|"let"|"mut"|"pub"|"use"|"impl"|"struct"|"enum"|"match"|"if"|"else"|"return"|"mod"|"crate"|"self"|"for"|"in"|"while"|"loop"|"const"|"trait"|"where"|"move"|"async"|"await"){keyword}else{normal}
+        }else{normal};
+        let end=chars.peek().map_or(source.len(),|(i,_)|*i);
+        job.append(&source[start..end],0.,egui::TextFormat{font_id:egui::FontId::monospace(13.),color,..Default::default()});
+    }
+    job
+}
+#[cfg(test)]
+mod tests{use super::*;#[test]fn preserves_unicode(){let s="fn main() { let 零件 = 1; }";assert_eq!(highlight(s,true).text,s);}}

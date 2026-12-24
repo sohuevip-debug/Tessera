@@ -13,6 +13,7 @@ mod history;
 mod files;
 mod parameter_editor;
 mod native_build;
+mod rust_editor;
 
 struct TesseraApp {
     dark: bool,
@@ -37,6 +38,8 @@ struct TesseraApp {
     native_path: String,
     native_view: bool,
     native_build: native_build::Build,
+    rust_editor: rust_editor::Workspace,
+    show_rust: bool,
 }
 
 impl TesseraApp {
@@ -70,6 +73,8 @@ impl TesseraApp {
             native_path: String::new(),
             native_view: false,
             native_build: native_build::Build::default(),
+            rust_editor: rust_editor::Workspace::default(),
+            show_rust: false,
         };
         app.evaluate();
         app
@@ -317,7 +322,12 @@ impl eframe::App for TesseraApp {
                 ui.label(RichText::new("Typed JSON bootstrap; Rust code runtime is next").weak().small());
                 ui.separator();
                 if self.source != self.evaluated_source { ui.label("Unbuilt changes"); }
-                editor::show(ui, &mut self.source);
+                ui.horizontal(|ui|{
+                    ui.selectable_value(&mut self.show_rust,false,"Project");
+                    ui.selectable_value(&mut self.show_rust,true,"Rust");
+                });
+                if self.show_rust { self.rust_editor.show(ui); }
+                else { editor::show(ui, &mut self.source); }
                 self.source_width = ui.max_rect().width();
         });
         egui::CentralPanel::default().show(ctx, |ui| {
