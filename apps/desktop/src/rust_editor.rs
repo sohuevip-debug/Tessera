@@ -10,6 +10,12 @@ impl Workspace {
         if source.len()>2_097_152||source.trim().is_empty(){return Err("Invalid AI source size".into());}
         if tab.agent_backup.is_none(){tab.agent_backup=Some(tab.source.clone());}tab.source=source;self.status="AI source staged; review and save before building".into();Ok(())
     }
+    pub fn saved_snapshot(&self)->Result<Vec<(PathBuf,String)>,String>{
+        self.verify_saved()?;
+        let mut files:Vec<_>=self.tabs.iter().map(|t|(t.path.clone(),t.saved.clone())).collect();
+        files.sort_by(|a,b|a.0.cmp(&b.0));
+        Ok(files)
+    }
     pub fn verify_saved(&self)->Result<(),String>{
         for tab in &self.tabs{
             if tab.source!=tab.saved{return Err("Save all Rust source edits before building".into());}
