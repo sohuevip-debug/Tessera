@@ -89,7 +89,7 @@ impl TesseraApp {
         match Project::from_json(&self.source) {
             Ok(project) => {
                 self.project = project;
-                self.viewer.selected_face = None;
+                self.viewer.selected_face=None;self.viewer.selected_solid_faces.clear();
                 match self.project.resolved_model().and_then(|model| self.runtime.evaluate(&model)) {
                     Ok(()) => {
                         self.evaluated_source = self.source.clone();
@@ -137,7 +137,7 @@ impl TesseraApp {
         let result=File::open(&self.native_path).map_err(|e|e.to_string()).and_then(|mut file|{
             self.runtime.evaluate_native(|k|k.load_brep(&mut file))
         });
-        self.viewer.selected_face=None;
+        self.viewer.selected_face=None;self.viewer.selected_solid_faces.clear();
         match result {
             Ok(())=>{self.native_view=true;self.viewer.reset();self.status=format!("Native B-Rep: {}",self.native_path);}
             Err(e)=>{self.native_view=false;self.runtime=DocumentRuntime::new(CadrumKernel::default());self.status=format!("Native B-Rep load failed: {e}");}
@@ -158,7 +158,7 @@ impl eframe::App for TesseraApp {
         if let Some(result)=self.native_build.poll() {
             match result {
                 Ok(path)=>{self.native_path=path.to_string_lossy().into_owned();self.open_native();}
-                Err(e)=>{self.native_view=false;self.runtime=DocumentRuntime::new(CadrumKernel::default());self.viewer.selected_face=None;self.status=e;},
+                Err(e)=>{self.native_view=false;self.runtime=DocumentRuntime::new(CadrumKernel::default());self.viewer.selected_face=None;self.viewer.selected_solid_faces.clear();self.status=e;},
             }
         }
         if self.native_build.running(){ctx.request_repaint_after(std::time::Duration::from_millis(100));}
@@ -400,9 +400,14 @@ impl eframe::App for TesseraApp {
             }
             ui.collapsing("Native solids",|ui|{
                 for (i,solid) in self.runtime.solid_summaries().iter().enumerate(){
-                    let selected=self.viewer.selected_face.is_some_and(|id|solid.face_ids.contains(&id));
+                    let selected=self.viewer.selected_face.is_some_and(|id|solid.face_ids.contains(&id))||solid.face_ids.iter().any(|id|self.viewer.selected_solid_faces.contains(id));
                     ui.collapsing(format!("{}Solid {} — {:.3} mm³",if selected{"● "}else{""},i+1,solid.volume_mm3),|ui|{
                         ui.label(format!("Kernel ID: {}",solid.id));
+                        if ui.button("Highlight entire solid").clicked(){
+                            self.viewer.selected_face=None;
+                            self.viewer.selected_solid_faces=solid.face_ids.iter().copied().collect();
+                        }
+                        if ui.button("Clear highlight").clicked(){self.viewer.selected_face=None;self.viewer.selected_solid_faces.clear();}
                         ui.label(format!("{} faces / {} edges",solid.face_ids.len(),solid.edge_ids.len()));
                         if ui.button("Add solid properties to AI draft").clicked(){
                             self.agent_draft.push_str(&format!("\nCurrent model solid {}: volume {:.6} mm³, {} faces, {} edges. Kernel ID {} is valid only for this evaluation.",i+1,solid.volume_mm3,solid.face_ids.len(),solid.edge_ids.len(),solid.id));
@@ -414,7 +419,7 @@ impl eframe::App for TesseraApp {
                         });
                         egui::ScrollArea::vertical().id_salt(("solid-faces",i)).max_height(150.).show(ui,|ui|{
                             for id in &solid.face_ids{
-                                if ui.selectable_label(self.viewer.selected_face==Some(*id),format!("Face {id}")).clicked(){self.viewer.selected_face=Some(*id);}
+                                if ui.selectable_label(self.viewer.selected_face==Some(*id),format!("Face {id}")).clicked(){self.viewer.selected_solid_faces.clear();self.viewer.selected_face=Some(*id);}
                             }
                         });
                     });

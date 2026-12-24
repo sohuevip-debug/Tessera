@@ -11,11 +11,12 @@ pub struct ViewerState {
     pub pan: Vec2,
     pub show_edges: bool,
     pub selected_face: Option<u64>,
+    pub selected_solid_faces: std::collections::BTreeSet<u64>,
 }
 
 impl Default for ViewerState {
     fn default() -> Self {
-        Self { yaw: -std::f32::consts::FRAC_PI_4, pitch: std::f32::consts::FRAC_PI_6, zoom: 1.0, pan: Vec2::ZERO, show_edges: true, selected_face: None }
+        Self { yaw: -std::f32::consts::FRAC_PI_4, pitch: std::f32::consts::FRAC_PI_6, zoom: 1.0, pan: Vec2::ZERO, show_edges: true, selected_face: None, selected_solid_faces:Default::default() }
     }
 }
 
@@ -87,6 +88,7 @@ impl ViewerState {
         }}}
         let scale = (rect.width()*0.4/half[0].max(0.0001)).min(rect.height()*0.4/half[1].max(0.0001))*self.zoom;
         if response.clicked_by(egui::PointerButton::Primary) {
+            self.selected_solid_faces.clear();
             self.selected_face = response.interact_pointer_pos().and_then(|point| {
                 let mut best: Option<(f32,u64)> = None;
                 for (face, tri) in mesh.face_ids.iter().zip(mesh.indices.chunks_exact(3)) {
@@ -122,7 +124,7 @@ impl ViewerState {
             vertices.push(gpu::Vertex {
                 position: p,
                 normal: n,
-                selected: if self.selected_face == mesh.face_ids.get(triangle/3).copied() { 1.0 } else { 0.0 },
+                selected: if mesh.face_ids.get(triangle/3).is_some_and(|id|self.selected_face==Some(*id)||self.selected_solid_faces.contains(id)) { 1.0 } else { 0.0 },
             });
         }
         let mut edges = Vec::new();
