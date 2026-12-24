@@ -13,12 +13,16 @@ pub struct Layout {
     pub agent_width: f32,
     #[serde(default)]
     pub source_right: bool,
+    #[serde(default)]
+    pub project_right: bool,
+    #[serde(default)]
+    pub agent_left: bool,
     #[serde(default = "default_true")]
     pub show_source: bool,
 }
 fn default_true()->bool{true}
 impl Default for Layout {
-    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0, source_right:false, show_source:true } }
+    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0, source_right:false, project_right:false, agent_left:false, show_source:true } }
 }
 pub fn path() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Tessera").join("workbench").join("layout.json")
@@ -62,6 +66,11 @@ mod tests {
         let mut layout=Layout::default();layout.source_right=true;layout.show_source=false;
         let decoded=Layout::decode(&serde_json::to_vec(&layout).unwrap()).unwrap();
         assert!(decoded.source_right);assert!(!decoded.show_source);
+    }
+    #[test] fn side_placement_roundtrip(){
+        let mut v=Layout::default();v.project_right=true;v.agent_left=true;
+        let decoded=Layout::decode(&serde_json::to_vec(&v).unwrap()).unwrap();
+        assert!(decoded.project_right&&decoded.agent_left);
     }
     #[test] fn rejects_newer_version() { let mut v=Layout::default(); v.version=2; assert!(Layout::decode(&serde_json::to_vec(&v).unwrap()).is_err()); }
     #[test] fn rejects_oversized() { assert!(Layout::decode(&vec![0;65537]).is_err()); }

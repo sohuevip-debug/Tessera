@@ -190,6 +190,8 @@ impl eframe::App for TesseraApp {
                 ui.menu_button("Workspace",|ui|{
                     ui.checkbox(&mut self.layout.show_source,"Source editor");
                     ui.checkbox(&mut self.layout.source_right,"Source on right");
+                    ui.checkbox(&mut self.layout.project_right,"Project on right");
+                    ui.checkbox(&mut self.layout.agent_left,"Agent on left");
                     if ui.button("Reset layout").clicked(){
                         self.layout=workbench::Layout::default();
                         self.show_project=self.layout.show_project;
@@ -222,7 +224,7 @@ impl eframe::App for TesseraApp {
                 ui.label("Phase 3  •  Agent not connected  •  GPU shading (parity pending)");
             });
         });
-        if self.show_project { egui::SidePanel::left("tessera-project").resizable(true).default_width(self.layout.project_width).show(ctx, |ui| {
+        if self.show_project { (if self.layout.project_right{egui::SidePanel::right("tessera-project-right")}else{egui::SidePanel::left("tessera-project")}).resizable(true).default_width(self.layout.project_width).show(ctx, |ui| {
             self.layout.project_width = ui.max_rect().width();
             ui.heading("Project");
             ui.separator();
@@ -317,7 +319,7 @@ impl eframe::App for TesseraApp {
             ui.label(RichText::new("Docking parity pending; build history enabled").weak().small());
         });
         }
-        if self.show_agent { egui::SidePanel::right("tessera-agent").resizable(true).default_width(self.layout.agent_width).show(ctx, |ui| {
+        if self.show_agent { (if self.layout.agent_left{egui::SidePanel::left("tessera-agent-left")}else{egui::SidePanel::right("tessera-agent")}).resizable(true).default_width(self.layout.agent_width).show(ctx, |ui| {
             self.layout.agent_width = ui.max_rect().width();
             ui.heading("AI Assistant");
             ui.separator();
