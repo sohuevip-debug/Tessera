@@ -117,6 +117,7 @@ impl TesseraApp {
         match Project::from_json(&self.source).and_then(|p| p.save(Path::new(&self.project_path))) {
             Ok(()) => {
                 self.saved_project_source=self.source.clone();
+                self.layout.remember_project(Path::new(&self.project_path));
                 let path=history::History::sidecar(Path::new(&self.project_path));
                 self.status=if self.source==self.evaluated_source && self.runtime.status==EvaluationStatus::Ready {
                     match self.history.save(&path) { Ok(())=>format!("Saved {} and revision history",self.project_path), Err(e)=>format!("Project saved; history save failed: {e}") }
@@ -147,6 +148,7 @@ impl TesseraApp {
                 self.source = project.to_json().expect("validated project");
                 self.project = project;
                 self.saved_project_source=self.source.clone();
+                self.layout.remember_project(Path::new(&self.project_path));
                 self.history = history::History::load(&history::History::sidecar(Path::new(&self.project_path)), &self.source).unwrap_or_else(|_| history::History::new(self.source.clone()));
                 self.evaluate();
             }
@@ -210,6 +212,16 @@ impl eframe::App for TesseraApp {
                 ui.menu_button("Project",|ui|{
                     if ui.button("New default project").clicked(){self.new_project();ui.close();}
                     if ui.button("Open project").clicked(){self.open();ui.close();}
+                    ui.separator();ui.label("Recent projects");
+                    let recent=self.layout.recent_projects.clone();
+                    for path in recent {
+                        if ui.button(path.display().to_string()).clicked(){
+                            let previous=self.project_path.clone();
+                            self.project_path=path.to_string_lossy().into_owned();
+                            if self.native_build.running()||self.rust_editor.dirty()||self.source!=self.saved_project_source||!path.is_file(){self.project_path=previous;self.status="Cannot switch project: missing file or pending edits/build".into();}else{self.open();}
+                            ui.close();
+                        }
+                    }
                     ui.label("Project file");ui.text_edit_singleline(&mut self.project_path);
                 });
                 if ui.add_enabled(!self.native_build.running() && self.runtime.status == EvaluationStatus::Ready && (self.native_view || self.source == self.evaluated_source),
