@@ -54,9 +54,14 @@ pub struct PreviewMesh {
     pub face_ids: Vec<u64>,
     /// None separates two OCCT topological edge polylines.
     pub edges: Vec<Option<[f32; 3]>>,
+    /// Per-solid wire streams and exact face membership.
+    pub solid_wires: Vec<SolidWire>,
     pub volume_mm3: f64,
     pub solid_id: u64,
 }
+
+#[derive(Debug,Clone,Default)]
+pub struct SolidWire {pub face_ids:Vec<u64>,pub points:Vec<Option<[f32;3]>>}
 
 impl PreviewMesh {
     pub fn validate(&self) -> Result<(), String> {

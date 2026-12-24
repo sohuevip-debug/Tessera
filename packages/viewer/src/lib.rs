@@ -131,14 +131,20 @@ impl ViewerState {
             });
         }
         let mut edges = Vec::new();
-        if self.show_edges && self.hidden_faces.is_empty() {
-            for pair in mesh.edges.windows(2) {
+        if self.show_edges {
+            let streams:Vec<&[Option<[f32;3]>]>=if mesh.solid_wires.is_empty(){
+                if self.hidden_faces.is_empty(){vec![&mesh.edges]}else{vec![]}
+            }else{
+                mesh.solid_wires.iter().filter(|w|w.face_ids.iter().any(|id|!self.hidden_faces.contains(id))).map(|w|w.points.as_slice()).collect()
+            };
+            for stream in streams {for pair in stream.windows(2) {
                 if let [Some(a), Some(b)] = pair {
                     for p in [*a,*b] {
                         edges.push(gpu::Vertex { position: p, normal: [0.0;3], selected: 0.0 });
                     }
                 }
             }
+        }
         }
         painter.add(eframe::egui_wgpu::Callback::new_paint_callback(rect, gpu::Draw { vertices, edges, camera: gpu::Camera {
             center: [center[0],center[1],center[2],0.0],

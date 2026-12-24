@@ -22,7 +22,16 @@ pub fn preview_many(shapes:&[Solid])->Result<PreviewMesh,String>{
         let indices = tess.indices.into_iter()
             .map(|i| u32::try_from(i).map_err(|_| "Mesh index exceeds u32".to_owned()))
             .collect::<Result<Vec<_>, _>>()?;
+        let mut solid_wires=Vec::with_capacity(shapes.len());
+        for shape in shapes {
+            let wire=Solid::mesh([shape],Default::default()).map_err(|e|e.to_string())?;
+            solid_wires.push(tessera_geometry::SolidWire{
+                face_ids:shape.iter_face().map(|f|f.id()).collect(),
+                points:wire.edges.into_iter().map(|p|if p.is_nan(){None}else{Some([p.x as f32,p.y as f32,p.z as f32])}).collect(),
+            });
+        }
         let artifact = PreviewMesh {
+            solid_wires,
             vertices: tess.vertices.into_iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect(),
             normals: tess.normals.into_iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect(),
             indices,

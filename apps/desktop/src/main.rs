@@ -400,7 +400,6 @@ impl eframe::App for TesseraApp {
             }
             ui.collapsing("Native solids",|ui|{
                 if ui.button("Show all solids").clicked(){self.viewer.hidden_faces.clear();}
-                if !self.viewer.hidden_faces.is_empty(){ui.label("Edge overlay disabled during isolation");}
                 for (i,solid) in self.runtime.solid_summaries().iter().enumerate(){
                     let selected=self.viewer.selected_face.is_some_and(|id|solid.face_ids.contains(&id))||solid.face_ids.iter().any(|id|self.viewer.selected_solid_faces.contains(id));
                     ui.collapsing(format!("{}Solid {} — {:.3} mm³",if selected{"● "}else{""},i+1,solid.volume_mm3),|ui|{
@@ -418,7 +417,7 @@ impl eframe::App for TesseraApp {
                             self.viewer.selected_face=None;
                             self.viewer.selected_solid_faces=solid.face_ids.iter().copied().collect();
                         }
-                        if ui.button("Clear highlight").clicked(){self.viewer.selected_face=None;self.viewer.selected_solid_faces.clear();self.viewer.hidden_faces.clear();}
+                        if ui.button("Clear highlight").clicked(){self.viewer.selected_face=None;self.viewer.selected_solid_faces.clear();}
                         ui.label(format!("{} faces / {} edges",solid.face_ids.len(),solid.edge_ids.len()));
                         if ui.button("Add solid properties to AI draft").clicked(){
                             self.agent_draft.push_str(&format!("\nCurrent model solid {}: volume {:.6} mm³, {} faces, {} edges. Kernel ID {} is valid only for this evaluation.",i+1,solid.volume_mm3,solid.face_ids.len(),solid.edge_ids.len(),solid.id));
