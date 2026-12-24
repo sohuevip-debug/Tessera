@@ -154,7 +154,7 @@ impl eframe::App for TesseraApp {
         if let Some(result)=self.native_build.poll() {
             match result {
                 Ok(path)=>{self.native_path=path.to_string_lossy().into_owned();self.open_native();}
-                Err(e)=>self.status=e,
+                Err(e)=>{self.native_view=false;self.runtime=DocumentRuntime::new(CadrumKernel::default());self.viewer.selected_face=None;self.status=e;},
             }
         }
         if self.native_build.running(){ctx.request_repaint_after(std::time::Duration::from_millis(100));}
@@ -174,7 +174,7 @@ impl eframe::App for TesseraApp {
                 ui.checkbox(&mut self.show_parameters, "Parameters");
                 if ui.button("Save").clicked() || ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) { self.save(); }
                 if ui.button("Open").clicked() { self.open(); }
-                if ui.add_enabled(self.runtime.status == EvaluationStatus::Ready && (self.native_view || self.source == self.evaluated_source),
+                if ui.add_enabled(!self.native_build.running() && self.runtime.status == EvaluationStatus::Ready && (self.native_view || self.source == self.evaluated_source),
                     egui::Button::new("Export STEP")).clicked() { self.export(); }
                 if ui.button("Fit").clicked() { self.viewer.reset(); }
                 ui.menu_button("View", |ui| {
@@ -278,11 +278,11 @@ impl eframe::App for TesseraApp {
                 });
             }
             ui.collapsing("Native Rust model output", |ui| {
-                self.native_build.show(ui);
+                self.native_build.show(ui,self.rust_editor.dirty());
                 if let Some(loc)=self.native_build.take_jump(){self.show_rust=true;self.rust_editor.navigate(loc.path,loc.line,loc.column);}
                 ui.label("OCCT binary B-Rep file");
                 ui.text_edit_singleline(&mut self.native_path);
-                if ui.button("Load native model").clicked(){self.open_native();}
+                if ui.add_enabled(!self.native_build.running(),egui::Button::new("Load native model")).clicked(){self.open_native();}
                 if self.native_view {
                     ui.label("Viewing native model, separate from JSON project.");
                     if ui.button("Return to project model").clicked(){self.evaluate();}

@@ -21,7 +21,7 @@ impl Build{
         self.receiver=None;self.trusted=false;Some(result)
     }
     pub fn take_jump(&mut self)->Option<Location>{let mut loc=self.jump.take()?;if loc.path.is_relative(){loc.path=PathBuf::from(&self.manifest).canonicalize().ok()?.parent()?.join(loc.path);}Some(loc)}
-    pub fn show(&mut self,ui:&mut egui::Ui){
+    pub fn show(&mut self,ui:&mut egui::Ui,dirty:bool){
         ui.label("Trusted local Cargo model");
         ui.add_enabled_ui(!self.running(),|ui|{
             if ui.text_edit_singleline(&mut self.manifest).changed(){self.trusted=false;}
@@ -29,12 +29,13 @@ impl Build{
             ui.label("Cargo.toml path and binary name");
             ui.checkbox(&mut self.trusted,"I trust this source and its dependencies (not sandboxed)");
         });
-        if ui.add_enabled(self.trusted&&!self.running(),egui::Button::new("Build and run Rust model")).clicked(){
+        if ui.add_enabled(self.trusted&&!self.running()&&!dirty,egui::Button::new("Build and run Rust model")).clicked(){
             let manifest=PathBuf::from(&self.manifest);let package=self.package.clone();
             let (tx,rx)=mpsc::channel();self.receiver=Some(rx);
             let (log_tx,log_rx)=mpsc::channel();self.log_rx=Some(log_rx);self.logs.clear();self.locations.clear();self.jump=None;
             std::thread::spawn(move||{let _=tx.send(run(manifest,package,log_tx));});
         }
+        if dirty{ui.label("Save all Rust source edits before building.");}
         if self.running(){ui.spinner();ui.label("Building native model…");}
         ui.collapsing("Build diagnostics",|ui|{
             egui::ScrollArea::vertical().max_height(220.).stick_to_bottom(true).show(ui,|ui|{
@@ -55,6 +56,8 @@ fn run(manifest:PathBuf,package:String,logs:mpsc::Sender<String>)->Result<PathBu
     std::fs::create_dir(&dir).map_err(|e|e.to_string())?;
     let output=dir.join("native-model.brep");
     let mut cmd=Command::new("cargo");
+    // Reuse Cargo target artifacts and dependency fingerprints; do not cache model outputs.
+    cmd.env("CARGO_INCREMENTAL","1");
     cmd.current_dir(root).args(["run","--manifest-path"]).arg(&manifest).args(["--message-format=json","--bin",&package,"--"]).arg(&output);
     let mut child=cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e|e.to_string())?;
     if let Some(stdout)=child.stdout.take(){let tx=logs.clone();std::thread::spawn(move||read_logs(stdout,tx,true));}

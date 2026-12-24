@@ -4,6 +4,7 @@ use std::{path::PathBuf,io::Read};
 pub struct Workspace { path:String, tabs:Vec<Tab>, active:usize, status:String, jump:Option<(usize,usize)> }
 struct Tab { path:PathBuf, source:String, saved:String }
 impl Workspace {
+    pub fn dirty(&self)->bool{self.tabs.iter().any(|t|t.source!=t.saved)}
     pub fn navigate(&mut self,path:PathBuf,line:usize,column:usize){self.path=path.to_string_lossy().into_owned();match self.open(){Ok(())=>{self.jump=Some((line,column));self.status=format!("Line {line}, column {column}");},Err(e)=>self.status=e}}
     fn open(&mut self)->Result<(),String>{
         let path=PathBuf::from(&self.path).canonicalize().map_err(|e|e.to_string())?;
