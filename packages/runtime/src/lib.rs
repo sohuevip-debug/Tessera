@@ -1,4 +1,5 @@
 //! The initial Tau-style kernel boundary. A plugin owns its precise kernel shape handle.
+pub mod rust_source;
 use std::io::Write;
 use tessera_geometry::{ModelDefinition, PreviewMesh};
 

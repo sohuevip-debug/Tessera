@@ -6,19 +6,35 @@ use tessera_runtime::DocumentRuntime;
 
 fn run() -> Result<(), String> {
     let mut input: Option<String> = None;
+    let mut compile_source: Option<String> = None;
+    let mut executable: Option<String> = None;
+    let mut trusted = false;
     let mut output = "tessera-demo.step".to_owned();
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--compile-rust" => compile_source = Some(args.next().ok_or("--compile-rust requires a path")?),
+            "--executable" => executable = Some(args.next().ok_or("--executable requires a path")?),
+            "--trust-local-source" => trusted = true,
             "--input" => input = Some(args.next().ok_or("--input requires a path")?),
             "--output" => output = args.next().ok_or("--output requires a path")?,
             "--help" | "-h" => {
                 println!("tessera-cli [--input path.json] [--output path.step]");
+                println!("tessera-cli --compile-rust model.rs --executable model.exe --trust-local-source (compile only; not sandboxed)");
                 return Ok(());
             }
             other => return Err(format!("Unknown argument: {other}")),
         }
     }
+    if let Some(source) = compile_source {
+        if !trusted { return Err("Explicit --trust-local-source is required; compilation is not sandboxed".into()); }
+        if input.is_some() { return Err("Compile mode cannot be combined with project input".into()); }
+        let executable = executable.ok_or("--executable is required")?;
+        tessera_runtime::rust_source::compile_trusted(Path::new(&source),Path::new(&executable),std::time::Duration::from_secs(120))?;
+        println!("Compiled local Rust source to {executable}; executable was not run.");
+        return Ok(());
+    }
+    if executable.is_some() || trusted {return Err("Compiler options require --compile-rust".into());}
     let project = match input {
         Some(path) => Project::load(Path::new(&path))?,
         None => Project::default(),
