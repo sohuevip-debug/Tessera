@@ -28,6 +28,7 @@ struct TesseraApp {
 impl TesseraApp {
     fn new(ctx: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&ctx.egui_ctx, true);
+        if let Some(state) = &ctx.wgpu_render_state { tessera_viewer::initialize(state); }
         let project = Project::default();
         let source = project.to_json().expect("valid built-in project");
         let mut app = Self {
@@ -127,7 +128,7 @@ impl eframe::App for TesseraApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&self.status).small());
                 ui.separator();
-                ui.label("Phase 0  •  Agent not connected  •  Native preview (PBR pending)");
+                ui.label("Phase 0  •  Agent not connected  •  GPU shading (parity pending)");
             });
         });
         if self.show_project { egui::SidePanel::left("tessera-project").resizable(true).default_width(210.0).show(ctx, |ui| {
@@ -190,6 +191,8 @@ impl eframe::App for TesseraApp {
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
+        depth_buffer: 32,
+        multisampling: 4,
         viewport: egui::ViewportBuilder::default().with_inner_size([1440.0, 860.0]).with_min_inner_size([950.0, 540.0]),
         ..Default::default()
     };

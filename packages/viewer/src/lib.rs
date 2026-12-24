@@ -2,6 +2,8 @@
 //! This is deliberately NOT the eventual Tau PBR/WGSL renderer.
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use tessera_geometry::PreviewMesh;
+mod gpu;
+pub use gpu::initialize;
 
 pub struct ViewerState {
     pub yaw: f32,
@@ -88,45 +90,32 @@ impl ViewerState {
             }
         }
 
-        // Temporary CPU painter pass for a working first build. Depth-sorted faces;
-        // it is not an adequate substitute for a depth-buffered PBR renderer.
-        let mut triangles = Vec::with_capacity(mesh.indices.len() / 3);
-        for indices in mesh.indices.chunks_exact(3) {
-            let [a, b, c] = [
-                mesh.vertices[indices[0] as usize],
-                mesh.vertices[indices[1] as usize],
-                mesh.vertices[indices[2] as usize],
-            ];
-            let z = (self.camera(a, center)[2] + self.camera(b, center)[2] + self.camera(c, center)[2]) / 3.0;
-            let n = mesh.normals[indices[0] as usize];
-            let lambert = (n[0] * 0.34 + n[1] * 0.49 + n[2] * 0.80).clamp(-1.0, 1.0);
-            let light = (0.56 + lambert.max(0.0) * 0.40).clamp(0.2, 1.0);
-            let rgb = Color32::from_rgb((168.0 * light) as u8, (184.0 * light) as u8, (205.0 * light) as u8);
-            triangles.push((z, [a,b,c], rgb));
+        let mut vertices = Vec::with_capacity(mesh.indices.len());
+        for &i in &mesh.indices {
+            let p = mesh.vertices[i as usize];
+            let n = mesh.normals[i as usize];
+            let screen = self.on_screen(p, center, rect, scale);
+            let z = self.camera(p, center)[2];
+            vertices.push(gpu::Vertex {
+                position: [(screen.x-rect.center().x)*2.0/rect.width(), (rect.center().y-screen.y)*2.0/rect.height(), (0.5-z/diagonal*0.8).clamp(0.01,0.99)],
+                normal: self.camera(n, [0.0;3]),
+            });
         }
-        triangles.sort_by(|l, r| l.0.total_cmp(&r.0));
-        for (_, points, color) in triangles {
-            let pts = points.map(|p| self.on_screen(p, center, rect, scale));
-            painter.add(egui::Shape::convex_polygon(pts.to_vec(), color, Stroke::NONE));
-        }
-
+        let mut edges = Vec::new();
         if self.show_edges {
-            let mut prev: Option<Pos2> = None;
-            for item in &mesh.edges {
-                match item {
-                    Some(pos) => {
-                        let p = self.on_screen(*pos, center, rect, scale);
-                        if let Some(pr) = prev {
-                            painter.line_segment([pr,p], Stroke::new(1.1, Color32::from_rgb(43, 55, 70)));
-                        }
-                        prev = Some(p);
+            for pair in mesh.edges.windows(2) {
+                if let [Some(a), Some(b)] = pair {
+                    for p in [*a,*b] {
+                        let screen = self.on_screen(p, center, rect, scale);
+                        let z = self.camera(p, center)[2];
+                        edges.push(gpu::Vertex { position: [(screen.x-rect.center().x)*2.0/rect.width(), (rect.center().y-screen.y)*2.0/rect.height(), (0.5-z/diagonal*0.8-0.0001).clamp(0.0,0.99)], normal: [0.0;3] });
                     }
-                    None => prev = None,
                 }
             }
         }
+        painter.add(eframe::egui_wgpu::Callback::new_paint_callback(rect, gpu::Draw { vertices, edges }));
         painter.text(rect.left_top() + Vec2::new(12.0, 12.0),
-            egui::Align2::LEFT_TOP, "Tessera / shaded preview / mm",
+            egui::Align2::LEFT_TOP, "Tessera / GPU shaded / mm",
             egui::FontId::monospace(11.0), Color32::from_rgb(174, 186, 200));
         painter.text(rect.left_bottom() + Vec2::new(12.0, -12.0),
             egui::Align2::LEFT_BOTTOM, "Left: orbit | Middle/right: pan | Wheel: zoom",
