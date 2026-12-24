@@ -3,14 +3,15 @@ use std::{path::PathBuf, sync::mpsc::{self,Receiver},process::{Command,Stdio},ti
 #[derive(Clone)]
 pub struct Location {pub path:PathBuf,pub line:usize,pub column:usize}
 #[derive(Default)]
-pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>, logs:Vec<String>, log_rx:Option<Receiver<String>>, locations:Vec<Location>, jump:Option<Location>}
+pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>, logs:Vec<String>, log_rx:Option<Receiver<String>>, locations:Vec<Location>, jump:Option<Location>,failed:bool}
 impl Build{
+    pub fn failed(&self)->bool{self.failed}
     pub fn diagnostic_context(&self)->String{let mut lines=Vec::new();let mut size=0;for line in self.logs.iter().rev(){if size+line.len()+1>16000{break;}size+=line.len()+1;lines.push(line.as_str());}lines.reverse();lines.join("\n")}
     pub fn start(&mut self,dirty:bool)->Result<(),String>{
         if self.running()||dirty||!self.trusted{return Err("Build requires saved source, explicit trust and an idle worker".into());}
         let manifest=PathBuf::from(&self.manifest);let package=self.package.clone();
         let(tx,rx)=mpsc::channel();self.receiver=Some(rx);
-        let(log_tx,log_rx)=mpsc::channel();self.log_rx=Some(log_rx);self.logs.clear();self.locations.clear();self.jump=None;self.trusted=false;
+        let(log_tx,log_rx)=mpsc::channel();self.log_rx=Some(log_rx);self.failed=false;self.logs.clear();self.locations.clear();self.jump=None;self.trusted=false;
         std::thread::spawn(move||{let _=tx.send(run(manifest,package,log_tx));});Ok(())
     }
     pub fn running(&self)->bool{self.receiver.is_some()}
@@ -23,7 +24,7 @@ impl Build{
             if self.logs.len()>1000 {self.logs.drain(..self.logs.len()-1000);}
         }
         let result=finished?;
-        self.receiver=None;self.trusted=false;self.log_rx=None;Some(result)
+        self.failed=result.is_err();self.receiver=None;self.trusted=false;self.log_rx=None;Some(result)
     }
     pub fn take_jump(&mut self)->Option<Location>{let mut loc=self.jump.take()?;if loc.path.is_relative(){loc.path=PathBuf::from(&self.manifest).canonicalize().ok()?.parent()?.join(loc.path);}Some(loc)}
     pub fn show(&mut self,ui:&mut egui::Ui,dirty:bool){
