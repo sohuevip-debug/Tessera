@@ -12,11 +12,12 @@ pub struct ViewerState {
     pub show_edges: bool,
     pub selected_face: Option<u64>,
     pub selected_solid_faces: std::collections::BTreeSet<u64>,
+    pub hidden_faces: std::collections::BTreeSet<u64>,
 }
 
 impl Default for ViewerState {
     fn default() -> Self {
-        Self { yaw: -std::f32::consts::FRAC_PI_4, pitch: std::f32::consts::FRAC_PI_6, zoom: 1.0, pan: Vec2::ZERO, show_edges: true, selected_face: None, selected_solid_faces:Default::default() }
+        Self { yaw: -std::f32::consts::FRAC_PI_4, pitch: std::f32::consts::FRAC_PI_6, zoom: 1.0, pan: Vec2::ZERO, show_edges: true, selected_face: None, selected_solid_faces:Default::default(), hidden_faces:Default::default() }
     }
 }
 
@@ -92,6 +93,7 @@ impl ViewerState {
             self.selected_face = response.interact_pointer_pos().and_then(|point| {
                 let mut best: Option<(f32,u64)> = None;
                 for (face, tri) in mesh.face_ids.iter().zip(mesh.indices.chunks_exact(3)) {
+                    if self.hidden_faces.contains(face){continue;}
                     let p = [mesh.vertices[tri[0] as usize],mesh.vertices[tri[1] as usize],mesh.vertices[tri[2] as usize]];
                     let q = p.map(|p| self.on_screen(p,center,rect,scale));
                     if let Some(weights) = barycentric(point,q) {
@@ -118,6 +120,7 @@ impl ViewerState {
 
         let mut vertices = Vec::with_capacity(mesh.indices.len());
         for (triangle, &i) in mesh.indices.iter().enumerate() {
+            if mesh.face_ids.get(triangle/3).is_some_and(|id|self.hidden_faces.contains(id)){continue;}
             let p = mesh.vertices[i as usize];
             let n = mesh.normals[i as usize];
             
@@ -128,7 +131,7 @@ impl ViewerState {
             });
         }
         let mut edges = Vec::new();
-        if self.show_edges {
+        if self.show_edges && self.hidden_faces.is_empty() {
             for pair in mesh.edges.windows(2) {
                 if let [Some(a), Some(b)] = pair {
                     for p in [*a,*b] {
