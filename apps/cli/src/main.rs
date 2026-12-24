@@ -6,6 +6,7 @@ use tessera_runtime::DocumentRuntime;
 
 fn run() -> Result<(), String> {
     let mut input: Option<String> = None;
+    let mut brep: Option<String> = None;
     let mut compile_source: Option<String> = None;
     let mut executable: Option<String> = None;
     let mut trusted = false;
@@ -16,6 +17,7 @@ fn run() -> Result<(), String> {
             "--compile-rust" => compile_source = Some(args.next().ok_or("--compile-rust requires a path")?),
             "--executable" => executable = Some(args.next().ok_or("--executable requires a path")?),
             "--trust-local-source" => trusted = true,
+            "--brep" => brep = Some(args.next().ok_or("--brep requires a path")?),
             "--input" => input = Some(args.next().ok_or("--input requires a path")?),
             "--output" => output = args.next().ok_or("--output requires a path")?,
             "--help" | "-h" => {
@@ -35,6 +37,15 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     if executable.is_some() || trusted {return Err("Compiler options require --compile-rust".into());}
+    if let Some(path)=brep {
+        if input.is_some(){return Err("Choose either --input or --brep".into());}
+        let mut file=File::open(path).map_err(|e|e.to_string())?;
+        let mut runtime=DocumentRuntime::new(CadrumKernel::default());
+        runtime.evaluate_native(|k|k.load_brep(&mut file))?;
+        let mut output=File::create(output).map_err(|e|e.to_string())?;
+        runtime.export_step(&mut output)?;
+        return Ok(());
+    }
     let project = match input {
         Some(path) => Project::load(Path::new(&path))?,
         None => Project::default(),

@@ -10,6 +10,21 @@ pub struct CadrumKernel {
     solid: Option<Solid>,
 }
 
+impl CadrumKernel {
+    /// Adopt an exact native solid without STEP conversion.
+    pub fn adopt(&mut self, shape: Solid) -> Result<PreviewMesh,String> {
+        self.solid=None;
+        let mesh=sdk::preview(&shape)?;
+        self.solid=Some(shape);
+        Ok(mesh)
+    }
+    pub fn load_brep(&mut self, reader:&mut impl std::io::Read)->Result<PreviewMesh,String>{
+        self.solid=None;
+        let mut solids=Solid::read_brep(reader).map_err(|e|e.to_string())?;
+        if solids.len()!=1{return Err(format!("Expected one native solid, got {}",solids.len()));}
+        self.adopt(solids.pop().ok_or("Missing solid")?)
+    }
+}
 impl GeometryKernel for CadrumKernel {
     fn id(&self) -> &'static str { "cadrum-occt" }
 

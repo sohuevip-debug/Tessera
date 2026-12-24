@@ -54,6 +54,16 @@ impl<K: GeometryKernel> DocumentRuntime<K> {
         self.kernel.export_step(output)
     }
 
+    /// Run a native plugin operation through the same document lifecycle.
+    pub fn evaluate_native(&mut self, operation: impl FnOnce(&mut K)->Result<PreviewMesh,String>)->Result<(),String>{
+        self.status=EvaluationStatus::Running;
+        self.artifact=None;
+        self.diagnostics.clear();
+        match operation(&mut self.kernel).and_then(|mesh|{mesh.validate()?;Ok(mesh)}){
+            Ok(mesh)=>{self.artifact=Some(mesh);self.status=EvaluationStatus::Ready;Ok(())}
+            Err(e)=>{self.status=EvaluationStatus::Failed;self.diagnostics.push(e.clone());Err(e)}
+        }
+    }
     pub fn kernel_id(&self) -> &'static str { self.kernel.id() }
 }
 

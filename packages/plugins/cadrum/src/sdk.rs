@@ -144,3 +144,20 @@ mod composite_tests{
     }
     #[test]fn mirror_volume(){let a=box_solid(10.,10.,10.).unwrap();let b=mirror(&a,DVec3::ZERO,DVec3::X).unwrap();assert!((b.volume()-a.volume()).abs()<1e-5);}
 }
+
+pub fn write_brep(shape:&Solid,output:&mut impl std::io::Write)->Result<(),String>{
+    Solid::write_brep([shape],output).map_err(|e|e.to_string())
+}
+#[cfg(test)]
+mod native_document_tests{
+    use super::*;
+    #[test]fn binary_brep_roundtrip(){
+        let solid=box_solid(10.,20.,30.).unwrap();
+        let mut bytes=Vec::new();write_brep(&solid,&mut bytes).unwrap();
+        let mut runtime=tessera_runtime::DocumentRuntime::new(crate::CadrumKernel::default());
+        runtime.evaluate_native(|k|k.load_brep(&mut bytes.as_slice())).unwrap();
+        assert!((runtime.artifact.as_ref().unwrap().volume_mm3-6000.).abs()<1e-5);
+        assert!(runtime.evaluate_native(|k|k.load_brep(&mut &b"invalid"[..])).is_err());
+        assert!(runtime.export_step(&mut Vec::new()).is_err());
+    }
+}
