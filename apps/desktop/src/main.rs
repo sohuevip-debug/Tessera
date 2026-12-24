@@ -9,6 +9,7 @@ use tessera_viewer::ViewerState;
 mod theme;
 mod editor;
 mod workbench;
+mod history;
 
 struct TesseraApp {
     dark: bool,
@@ -18,6 +19,8 @@ struct TesseraApp {
     layout: workbench::Layout,
     layout_path: std::path::PathBuf,
     evaluated_source: String,
+    history: history::History,
+    show_parameters: bool,
     project: Project,
     source: String,
     project_path: String,
@@ -44,6 +47,8 @@ impl TesseraApp {
             layout,
             layout_path,
             evaluated_source: String::new(),
+            history: history::History::new(source.clone()),
+            show_parameters: true,
             project,
             source,
             project_path: "tessera-project.json".into(),
@@ -65,6 +70,7 @@ impl TesseraApp {
                 match self.runtime.evaluate(&self.project.model) {
                     Ok(()) => {
                         self.evaluated_source = self.source.clone();
+                        self.history.record(&self.source);
                         let mesh = self.runtime.artifact.as_ref().expect("Ready guarantees mesh");
                         self.status = format!("OCCT: solid {} | {} triangles | {:.2} mm³",
                             mesh.solid_id, mesh.indices.len() / 3, mesh.volume_mm3);
@@ -92,6 +98,7 @@ impl TesseraApp {
             Ok(project) => {
                 self.source = project.to_json().expect("validated project");
                 self.project = project;
+                self.history = history::History::new(self.source.clone());
                 self.evaluate();
             }
             Err(e) => self.status = format!("Open failed: {e}"),
@@ -117,6 +124,13 @@ impl eframe::App for TesseraApp {
                 ui.label(RichText::new("WORKSPACE").small().color(Color32::GRAY));
                 ui.separator();
                 if ui.button("Build").clicked() { self.evaluate(); }
+                if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo")).clicked() {
+                    if let Some(source) = self.history.undo() { self.source = source; self.evaluate(); }
+                }
+                if ui.add_enabled(self.history.can_redo(), egui::Button::new("Redo")).clicked() {
+                    if let Some(source) = self.history.redo() { self.source = source; self.evaluate(); }
+                }
+                ui.checkbox(&mut self.show_parameters, "Parameters");
                 if ui.button("Save").clicked() { self.save(); }
                 if ui.button("Open").clicked() { self.open(); }
                 if ui.add_enabled(self.runtime.status == EvaluationStatus::Ready && self.source == self.evaluated_source,
@@ -148,7 +162,7 @@ impl eframe::App for TesseraApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&self.status).small());
                 ui.separator();
-                ui.label("Phase 2  •  Agent not connected  •  GPU shading (parity pending)");
+                ui.label("Phase 3  •  Agent not connected  •  GPU shading (parity pending)");
             });
         });
         if self.show_project { egui::SidePanel::left("tessera-project").resizable(true).default_width(self.layout.project_width).show(ctx, |ui| {
@@ -163,6 +177,35 @@ impl eframe::App for TesseraApp {
                 ui.label("project.json");
                 ui.label("Model definition");
             });
+            if self.show_parameters {
+                ui.collapsing("Parameters", |ui| {
+                    if let Ok(mut project) = Project::from_json(&self.source) {
+                        let mut changed = false;
+                        if let Ok(mut value) = serde_json::to_value(&project) {
+                            if let Some(shape) = value.get_mut("model").and_then(|m| m.get_mut("shape")).and_then(|s| s.as_object_mut()) {
+                                for (name, field) in shape.iter_mut() {
+                                    if let Some(mut n) = field.as_f64() {
+                                        ui.horizontal(|ui| {
+                                            ui.label(name.as_str());
+                                            if ui.add(egui::DragValue::new(&mut n).range(0.001..=1_000_000.0).speed(0.1).suffix(" mm")).changed() {
+                                                *field = serde_json::Value::from(n);
+                                                changed = true;
+                                            }
+                                        });
+                                    }
+                                }
+                            }
+                            if changed {
+                                if let Ok(next) = serde_json::from_value::<Project>(value) {
+                                    project = next;
+                                    if let Ok(source) = project.to_json() { self.source = source; }
+                                }
+                            }
+                        }
+                        if ui.button("Apply parameters").clicked() { self.evaluate(); }
+                    } else { ui.label("Fix source diagnostics before editing parameters."); }
+                });
+            }
             ui.collapsing("Geometry", |ui| {
                 if let Some(mesh) = &self.runtime.artifact {
                     ui.label(format!("B-Rep shape: {}", mesh.solid_id));
@@ -173,7 +216,7 @@ impl eframe::App for TesseraApp {
             });
             ui.add_space(15.0);
             ui.label(RichText::new("Tau-compatible workbench layout").weak().small());
-            ui.label(RichText::new("Docking & history are not ported yet").weak().small());
+            ui.label(RichText::new("Docking parity pending; build history enabled").weak().small());
         });
         }
         if self.show_agent { egui::SidePanel::right("tessera-agent").resizable(true).default_width(self.layout.agent_width).show(ctx, |ui| {
