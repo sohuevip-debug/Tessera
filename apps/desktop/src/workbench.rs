@@ -28,6 +28,14 @@ pub fn path() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Tessera").join("workbench").join("layout.json")
 }
 impl Layout {
+    /// Fit visible side panes while reserving room for the native viewport.
+    pub fn fitted_widths(&self, available:f32)->[f32;3]{
+        let mut widths=[if self.show_project{self.project_width}else{0.0},if self.show_source{self.source_width}else{0.0},if self.show_agent{self.agent_width}else{0.0}];
+        let budget=(available-320.0).max(0.0);
+        let total: f32=widths.iter().sum();
+        if total>budget&&total>0.0{for width in &mut widths{*width*=budget/total;}}
+        widths
+    }
     fn decode(bytes: &[u8]) -> Result<Self,String> {
         if bytes.len()>65536 { return Err("Layout exceeds 64 KiB".into()); }
         let mut v: Self = serde_json::from_slice(bytes).map_err(|e|e.to_string())?;
@@ -56,6 +64,8 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn viewport_budget(){let v=Layout::default();let w=v.fitted_widths(950.0);assert!(w.iter().sum::<f32>()<=630.01);}
+    #[test] fn hidden_panes_use_no_budget(){let mut v=Layout::default();v.show_agent=false;assert_eq!(v.fitted_widths(1440.0)[2],0.0);}
     #[test] fn roundtrip() { let v=Layout::default(); assert_eq!(Layout::decode(&serde_json::to_vec(&v).unwrap()).unwrap().source_width,420.0); }
     #[test] fn legacy_layout_defaults(){
         let bytes=br#"{"version":1,"dark":true,"show_project":true,"show_agent":true,"source_width":420.0,"project_width":210.0,"agent_width":280.0}"#;
