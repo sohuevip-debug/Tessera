@@ -351,10 +351,13 @@ impl eframe::App for TesseraApp {
                         }
                     }
                 });
+                if ui.button("Open selected Rust source").clicked(){
+                    match self.files.selected_file(){Ok(path) if path.extension().and_then(|x|x.to_str())==Some("rs")=>{self.show_rust=true;self.layout.activate(1);self.rust_editor.navigate(path,1,1);},Ok(_)=>self.status="Select a Rust source file".into(),Err(e)=>self.status=e}
+                }
                 if ui.button("Open selected project").clicked() {
                     match self.files.selected_project() {
                         Ok(path) => {
-                            if self.source!=self.evaluated_source { self.status="Build or discard pending edits before opening another project".into(); }
+                            if self.source!=self.saved_project_source||self.rust_editor.dirty()||self.native_build.running() { self.status="Save pending edits and finish builds before opening another project".into(); }
                             else { self.project_path=path.to_string_lossy().into_owned(); self.open(); }
                         }
                         Err(e)=>self.status=e,
