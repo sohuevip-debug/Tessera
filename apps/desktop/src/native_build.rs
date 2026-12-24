@@ -15,18 +15,15 @@ impl Build{
     }
     pub fn running(&self)->bool{self.receiver.is_some()}
     pub fn poll(&mut self)->Option<Result<PathBuf,String>>{
+        let finished=match self.receiver.as_ref()?.try_recv(){Ok(r)=>Some(r),Err(mpsc::TryRecvError::Empty)=>None,Err(mpsc::TryRecvError::Disconnected)=>Some(Err("Native build worker stopped".into()))};
         if let Some(rx)=&self.log_rx {
-            for line in rx.try_iter().take(256){
+            for line in rx.try_iter().take(if finished.is_some(){usize::MAX}else{256}){
                 if let Some(raw)=line.strip_prefix("\u{1e}") {if let Ok(v)=serde_json::from_str::<serde_json::Value>(raw){if let (Some(path),Some(row),Some(col))=(v["path"].as_str(),v["line"].as_u64(),v["column"].as_u64()){if self.locations.len()<1000{self.locations.push(Location{path:PathBuf::from(path),line:row as usize,column:col as usize});}}}}else{self.logs.push(line);}
             }
             if self.logs.len()>1000 {self.logs.drain(..self.logs.len()-1000);}
         }
-        let result=match self.receiver.as_ref()?.try_recv(){
-            Ok(r)=>r,
-            Err(mpsc::TryRecvError::Empty)=>return None,
-            Err(mpsc::TryRecvError::Disconnected)=>Err("Native build worker stopped".into()),
-        };
-        self.receiver=None;self.trusted=false;Some(result)
+        let result=finished?;
+        self.receiver=None;self.trusted=false;self.log_rx=None;Some(result)
     }
     pub fn take_jump(&mut self)->Option<Location>{let mut loc=self.jump.take()?;if loc.path.is_relative(){loc.path=PathBuf::from(&self.manifest).canonicalize().ok()?.parent()?.join(loc.path);}Some(loc)}
     pub fn show(&mut self,ui:&mut egui::Ui,dirty:bool){
@@ -65,18 +62,20 @@ fn run(manifest:PathBuf,package:String,logs:mpsc::Sender<String>)->Result<PathBu
     cmd.env("CARGO_INCREMENTAL","1");
     cmd.current_dir(root).args(["run","--manifest-path"]).arg(&manifest).args(["--message-format=json","--bin",&package,"--"]).arg(&output);
     let mut child=cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e|e.to_string())?;
-    if let Some(stdout)=child.stdout.take(){let tx=logs.clone();std::thread::spawn(move||read_logs(stdout,tx,true));}
-    if let Some(stderr)=child.stderr.take(){let tx=logs.clone();std::thread::spawn(move||read_logs(stderr,tx,false));}
+    let stdout=child.stdout.take().map(|stdout|{let tx=logs.clone();std::thread::spawn(move||read_logs(stdout,tx,true))});
+    let stderr=child.stderr.take().map(|stderr|{let tx=logs.clone();std::thread::spawn(move||read_logs(stderr,tx,false))});
     let start=Instant::now();
-    loop{
+    let outcome=loop{
         match child.try_wait(){
-            Ok(Some(status)) if status.success()=>break,
-            Ok(Some(status))=>return Err(format!("Native model failed: {status}")),
+            Ok(Some(status)) if status.success()=>break Ok(()),
+            Ok(Some(status))=>break Err(format!("Native model failed: {status}")),
             Ok(None) if start.elapsed()<Duration::from_secs(1800)=>std::thread::sleep(Duration::from_millis(100)),
             Ok(None)=>{let _=child.kill();let _=child.wait();return Err("Cargo timed out; descendant processes may remain".into());}
             Err(e)=>{let _=child.kill();let _=child.wait();return Err(e.to_string());}
         }
-    }
+    };
+    for reader in [stdout,stderr].into_iter().flatten(){let _=reader.join();}
+    outcome?;
     let meta=std::fs::metadata(&output).map_err(|e|format!("Model did not produce B-Rep: {e}"))?;
     if !meta.is_file()||meta.len()==0||meta.len()>512*1024*1024{return Err("Invalid native model output size".into());}
     Ok(output)
