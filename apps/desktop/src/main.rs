@@ -323,10 +323,10 @@ impl eframe::App for TesseraApp {
                         self.layout.project_right=pos.x>ctx.content_rect().center().x;
                     }
                 }
-                if ui.button("Move").clicked(){self.layout.project_right=!self.layout.project_right;}
+                if ui.button("Move").clicked(){self.layout.dock(0,!self.layout.project_right);}
                 let drag=ui.add(egui::Label::new("⠿").sense(egui::Sense::drag())).on_hover_text("Drag to dock left or right");
                 if drag.dragged(){if let Some(pos)=ui.ctx().pointer_latest_pos(){let rect=ui.ctx().content_rect();let half=rect.width()*0.25;let x=if pos.x<rect.center().x{rect.left()}else{rect.right()-half};let target=egui::Rect::from_min_size(egui::pos2(x,rect.top()),egui::vec2(half,rect.height()));ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground,egui::Id::new("dock-preview"))).rect_filled(target,4.0,Color32::from_rgba_unmultiplied(90,140,220,55));}}
-                if drag.drag_stopped(){if let Some(pos)=ui.ctx().pointer_latest_pos(){self.layout.project_right=pos.x > ui.ctx().content_rect().center().x;}}
+                if drag.drag_stopped(){if let Some(pos)=ui.ctx().pointer_latest_pos(){self.layout.dock(0,pos.x > ui.ctx().content_rect().center().x);}}
                 if ui.small_button("Hide").clicked(){self.show_project=false;}
             });
             ui.separator();
@@ -403,7 +403,7 @@ impl eframe::App for TesseraApp {
                 let was_running=self.native_build.running();
                 self.native_build.show(ui,source_check.is_err());
                 if !was_running&&self.native_build.running(){self.build_snapshot=self.rust_editor.saved_snapshot().ok();}
-                if let Some(loc)=self.native_build.take_jump(){self.show_rust=true;self.layout.show_source=true;self.rust_editor.navigate(loc.path,loc.line,loc.column);}
+                if let Some(loc)=self.native_build.take_jump(){self.show_rust=true;self.layout.activate(1);self.rust_editor.navigate(loc.path,loc.line,loc.column);}
                 ui.label("OCCT binary B-Rep file");
                 ui.text_edit_singleline(&mut self.native_path);
                 if ui.add_enabled(!self.native_build.running(),egui::Button::new("Load native model")).clicked(){self.open_native();}
@@ -434,10 +434,10 @@ impl eframe::App for TesseraApp {
                         self.layout.agent_left=pos.x<ctx.content_rect().center().x;
                     }
                 }
-                if ui.button("Move").clicked(){self.layout.agent_left=!self.layout.agent_left;}
+                if ui.button("Move").clicked(){self.layout.dock(2,self.layout.agent_left);}
                 let drag=ui.add(egui::Label::new("⠿").sense(egui::Sense::drag())).on_hover_text("Drag to dock left or right");
                 if drag.dragged(){if let Some(pos)=ui.ctx().pointer_latest_pos(){let rect=ui.ctx().content_rect();let half=rect.width()*0.25;let x=if pos.x<rect.center().x{rect.left()}else{rect.right()-half};let target=egui::Rect::from_min_size(egui::pos2(x,rect.top()),egui::vec2(half,rect.height()));ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground,egui::Id::new("dock-preview"))).rect_filled(target,4.0,Color32::from_rgba_unmultiplied(90,140,220,55));}}
-                if drag.drag_stopped(){if let Some(pos)=ui.ctx().pointer_latest_pos(){self.layout.agent_left=pos.x < ui.ctx().content_rect().center().x;}}
+                if drag.drag_stopped(){if let Some(pos)=ui.ctx().pointer_latest_pos(){self.layout.dock(2,pos.x > ui.ctx().content_rect().center().x);}}
                 if ui.small_button("Hide").clicked(){self.show_agent=false;}
             });
             ui.separator();
@@ -456,7 +456,7 @@ impl eframe::App for TesseraApp {
             }
             self.agent.show(ui,&mut self.agent_draft,self.rust_editor.active_source(),self.rust_editor.active_path(),&self.native_build.diagnostic_context());
             if let Some(source)=self.agent.take_proposal(){
-                self.status=match self.rust_editor.stage_agent_source(source){Ok(())=>{self.show_rust=true;self.layout.show_source=true;"AI source staged; review before saving".into()},Err(e)=>e};
+                self.status=match self.rust_editor.stage_agent_source(source){Ok(())=>{self.show_rust=true;self.layout.activate(1);"AI source staged; review before saving".into()},Err(e)=>e};
             }
             ui.separator();
             ui.heading("STEP export");
@@ -475,10 +475,10 @@ impl eframe::App for TesseraApp {
                             self.layout.source_right=pos.x>screen.center().x;
                         }
                     }
-                    if ui.button("Move").clicked(){self.layout.source_right=!self.layout.source_right;}
+                    if ui.button("Move").clicked(){self.layout.dock(1,!self.layout.source_right);}
                 let drag=ui.add(egui::Label::new("⠿").sense(egui::Sense::drag())).on_hover_text("Drag to dock left or right");
                 if drag.dragged(){if let Some(pos)=ui.ctx().pointer_latest_pos(){let rect=ui.ctx().content_rect();let half=rect.width()*0.25;let x=if pos.x<rect.center().x{rect.left()}else{rect.right()-half};let target=egui::Rect::from_min_size(egui::pos2(x,rect.top()),egui::vec2(half,rect.height()));ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground,egui::Id::new("dock-preview"))).rect_filled(target,4.0,Color32::from_rgba_unmultiplied(90,140,220,55));}}
-                if drag.drag_stopped(){if let Some(pos)=ui.ctx().pointer_latest_pos(){self.layout.source_right=pos.x > ui.ctx().content_rect().center().x;}}
+                if drag.drag_stopped(){if let Some(pos)=ui.ctx().pointer_latest_pos(){self.layout.dock(1,pos.x > ui.ctx().content_rect().center().x);}}
                     if ui.button("Hide").clicked(){self.layout.show_source=false;}
                 });
                 ui.label(RichText::new("Project parameters / native Rust source").weak().small());
