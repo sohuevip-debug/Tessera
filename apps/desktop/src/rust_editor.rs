@@ -1,7 +1,7 @@
 //! Multi-file local Rust editor. Opening a file never executes it.
 use std::{path::PathBuf,io::Read};
 #[derive(Default)]
-pub struct Workspace { path:String, tabs:Vec<Tab>, active:usize, status:String, jump:Option<(usize,usize)>, lsp:Option<crate::lsp::Session>, lsp_root:String, lsp_trust:bool }
+pub struct Workspace { path:String, tabs:Vec<Tab>, active:usize, status:String, jump:Option<(usize,usize)>, lsp:Option<crate::lsp::Session>, lsp_root:String, lsp_trust:bool, cursor:usize }
 struct Tab { path:PathBuf, source:String, saved:String }
 impl Workspace {
     pub fn dirty(&self)->bool{self.tabs.iter().any(|t|t.source!=t.saved)}
@@ -60,11 +60,14 @@ impl Workspace {
                 close=ui.add_enabled(tab.source==tab.saved,egui::Button::new("Close")).clicked();
             });
             let jump=self.jump.take();
+            let mut hover_requested=false;
+            if ui.add_enabled(self.lsp.as_ref().is_some_and(|s|s.ready),egui::Button::new("Documentation at cursor")).clicked(){hover_requested=true;}
             let dark=ui.visuals().dark_mode;
             let mut layouter=|ui:&egui::Ui,text:&dyn egui::TextBuffer,width:f32|{
                 let mut job=highlight(text.as_str(),dark);job.wrap.max_width=width;ui.fonts_mut(|f|f.layout_job(job))
             };
             egui::ScrollArea::both().show(ui,|ui|{let mut output=egui::TextEdit::multiline(&mut tab.source).code_editor().desired_width(f32::INFINITY).layouter(&mut layouter).show(ui);
+                if let Some(range)=output.cursor_range{self.cursor=range.primary.index;}
                 if let Some((line,column))=jump{
                     let index=tab.source.split_inclusive('\n').take(line.saturating_sub(1)).map(|s|s.chars().count()).sum::<usize>()+column.saturating_sub(1);
                     let cursor=egui::text::CCursor::new(index.min(tab.source.chars().count()));
@@ -72,6 +75,7 @@ impl Workspace {
                     output.state.store(ui.ctx(),output.response.id);
                     output.response.request_focus();
                 }});
+            if hover_requested{if let Some(session)=&mut self.lsp{if let Err(e)=session.request_hover(&tab.path,&tab.source,self.cursor){self.status=e;}}}
         }
         if close{self.tabs.remove(self.active);self.active=self.active.min(self.tabs.len().saturating_sub(1));}
         if let Some(session)=&mut self.lsp{
@@ -79,6 +83,7 @@ impl Workspace {
             if let Err(e)=session.sync(&tabs){self.status=e;self.lsp=None;}
         }
         if let Some(session)=&self.lsp{
+            if let Some(doc)=&session.hover{ui.collapsing("Rust documentation",|ui|{egui::ScrollArea::vertical().max_height(220.).show(ui,|ui|{ui.label(doc);});});}
             ui.collapsing("Language diagnostics",|ui|{
                 egui::ScrollArea::vertical().max_height(180.).show(ui,|ui|{
                     for (uri,items) in &session.diagnostics{

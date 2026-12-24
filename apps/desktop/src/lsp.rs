@@ -50,7 +50,7 @@ mod tests{
 
 use std::{path::Path,process::{Child,ChildStdin,Command,Stdio},sync::mpsc::{self,Receiver}};
 use serde_json::{Value,json};
-pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<String>>}
+pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, next_id:i64, pending:Option<i64>, pub hover:Option<String>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<String>>}
 impl Session{
     pub fn start(root:&Path)->Result<Self,String>{
         let root=root.canonicalize().map_err(|e|e.to_string())?;
@@ -63,7 +63,7 @@ impl Session{
             let mut reader=std::io::BufReader::new(output);
             loop{match receive(&mut reader){Ok(Some(v))=>{if tx.send(Ok(v)).is_err(){break;}},Ok(None)=>break,Err(e)=>{let _=tx.send(Err(e));break;}}}
         });
-        let mut session=Self{child,input,events,ready:false,documents:Default::default(),diagnostics:Default::default()};
+        let mut session=Self{child,input,events,ready:false,next_id:2,pending:None,hover:None,documents:Default::default(),diagnostics:Default::default()};
         send(&mut session.input,&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":std::process::id(),"rootUri":uri,"capabilities":{"general":{"positionEncodings":["utf-16"]}},"initializationOptions":{"cargo":{"buildScripts":{"enable":false}},"procMacro":{"enable":false}}}}))?;
         Ok(session)
     }
@@ -92,6 +92,15 @@ impl Session{
         }
         Ok(())
     }
+    pub fn request_hover(&mut self,path:&Path,source:&str,index:usize)->Result<(),String>{
+        if !self.ready{return Err("Language server not ready".into());}
+        let uri=file_uri(path)?;
+        if !self.documents.get(&uri).is_some_and(|(_,text)|text==source){return Err("Wait for document synchronization".into());}
+        let (line,character)=position(source,index);
+        let id=self.next_id;self.next_id+=1;
+        send(&mut self.input,&json!({"jsonrpc":"2.0","id":id,"method":"textDocument/hover","params":{"textDocument":{"uri":uri},"position":{"line":line,"character":character}}}))?;
+        self.pending=Some(id);self.hover=None;Ok(())
+    }
     pub fn saved(&mut self,path:&Path)->Result<(),String>{
         let uri=file_uri(path)?;
         if self.ready&&self.documents.contains_key(&uri){send(&mut self.input,&json!({"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":uri}}}))?;}
@@ -105,9 +114,19 @@ impl Session{
                 if v.get("result").is_none(){return Err("Invalid initialize response".into());}
                 send(&mut self.input,&json!({"jsonrpc":"2.0","method":"initialized","params":{}}))?;
                 self.ready=true;
+            }else if self.pending.is_some()&&v["id"].as_i64()==self.pending&&v.get("method").is_none(){
+                self.pending=None;
+                let contents=&v["result"]["contents"];
+                let mut parts=Vec::new();
+                fn append(v:&Value,parts:&mut Vec<String>){
+                    if let Some(s)=v.as_str(){parts.push(s.chars().take(16000).collect());}
+                    else if let Some(s)=v["value"].as_str(){parts.push(s.chars().take(16000).collect());}
+                }
+                if let Some(items)=contents.as_array(){for item in items.iter().take(16){append(item,&mut parts);}}else{append(contents,&mut parts);}
+                self.hover=Some(if parts.is_empty(){v["error"]["message"].as_str().unwrap_or("No documentation at this position").to_owned()}else{parts.join("\n\n")});
             }else if v["method"]=="textDocument/publishDiagnostics"{
                 if let Some(uri)=v["params"]["uri"].as_str(){
-                    if self.documents.contains_key(uri){
+                    if self.documents.get(uri).is_some_and(|(version,_)|v["params"]["version"].as_i64().is_none_or(|n|n==*version)){
                         let entries=v["params"]["diagnostics"].as_array().map(|items|items.iter().take(200).map(|item|format!("{}:{} {}",item["range"]["start"]["line"].as_u64().unwrap_or(0)+1,item["range"]["start"]["character"].as_u64().unwrap_or(0)+1,item["message"].as_str().unwrap_or("Diagnostic"))).collect()).unwrap_or_default();
                         self.diagnostics.insert(uri.to_owned(),entries);
                     }
