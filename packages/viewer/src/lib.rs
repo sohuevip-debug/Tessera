@@ -1,5 +1,4 @@
-//! Phase-0 preview: egui primitives are composed by eframe's **wgpu** backend.
-//! This is deliberately NOT the eventual Tau PBR/WGSL renderer.
+//! Depth-tested wgpu CAD viewport with CPU camera projection.
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use tessera_geometry::PreviewMesh;
 mod gpu;

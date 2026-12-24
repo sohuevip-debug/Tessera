@@ -1,11 +1,11 @@
 //! Native depth-tested wgpu callback. CPU projection is retained for this batch.
 use eframe::egui_wgpu::{self, wgpu};
-use wgpu::util::DeviceExt;
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex { pub position: [f32;3], pub normal: [f32;3] }
 pub struct Draw { pub vertices: Vec<Vertex>, pub edges: Vec<Vertex> }
-struct Resources { solid: wgpu::RenderPipeline, edge: wgpu::RenderPipeline, vertices: Option<wgpu::Buffer>, edges: Option<wgpu::Buffer>, counts: [u32;2] }
+struct Resources { solid: wgpu::RenderPipeline, edge: wgpu::RenderPipeline, vertices: Option<wgpu::Buffer>, edges: Option<wgpu::Buffer>, counts: [u32;2], capacities: [u64;2] }
 pub fn initialize(state: &egui_wgpu::RenderState) {
     let device = &state.device;
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("Tessera CAD shading"), source: wgpu::ShaderSource::Wgsl(include_str!("cad.wgsl").into()) });
@@ -19,18 +19,24 @@ pub fn initialize(state: &egui_wgpu::RenderState) {
         fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some(if edge {"edge"} else if state.target_format.is_srgb() {"shade_linear"} else {"shade_gamma"}), targets: &[Some(wgpu::ColorTargetState { format: state.target_format, blend: None, write_mask: wgpu::ColorWrites::ALL })], compilation_options: Default::default() }),
         multiview_mask: None, cache: None,
     });
-    state.renderer.write().callback_resources.insert(Resources { solid: pipeline(false), edge: pipeline(true), vertices: None, edges: None, counts: [0;2] });
+    state.renderer.write().callback_resources.insert(Resources { solid: pipeline(false), edge: pipeline(true), vertices: None, edges: None, counts: [0;2], capacities: [0;2] });
 }
 impl egui_wgpu::CallbackTrait for Draw {
-    fn prepare(&self, device: &wgpu::Device, _: &wgpu::Queue, _: &egui_wgpu::ScreenDescriptor, _: &mut wgpu::CommandEncoder, resources: &mut egui_wgpu::CallbackResources) -> Vec<wgpu::CommandBuffer> {
+    fn prepare(&self, device: &wgpu::Device, queue: &wgpu::Queue, _: &egui_wgpu::ScreenDescriptor, _: &mut wgpu::CommandEncoder, resources: &mut egui_wgpu::CallbackResources) -> Vec<wgpu::CommandBuffer> {
         let Some(r) = resources.get_mut::<Resources>() else { return vec![]; };
-        let upload = |v: &[Vertex]| {
-            if v.is_empty() || std::mem::size_of_val(v) as u64 > device.limits().max_buffer_size { return None; }
-            Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("CAD vertices"), contents: bytemuck::cast_slice(v), usage: wgpu::BufferUsages::VERTEX }))
-        };
-        r.vertices = upload(&self.vertices);
-        r.edges = upload(&self.edges);
-        r.counts = [self.vertices.len() as u32,self.edges.len() as u32];
+        fn upload(device: &wgpu::Device, queue: &wgpu::Queue, slot: &mut Option<wgpu::Buffer>, capacity: &mut u64, vertices: &[Vertex]) -> u32 {
+            let bytes: &[u8] = bytemuck::cast_slice(vertices);
+            let size = bytes.len() as u64;
+            if size == 0 || size > device.limits().max_buffer_size || vertices.len() > u32::MAX as usize { return 0; }
+            if slot.is_none() || *capacity < size {
+                *capacity = size.checked_next_power_of_two().unwrap_or(size).min(device.limits().max_buffer_size);
+                *slot = Some(device.create_buffer(&wgpu::BufferDescriptor { label: Some("CAD persistent vertex buffer"), size: *capacity, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }));
+            }
+            if let Some(buffer) = slot { queue.write_buffer(buffer, 0, bytes); }
+            vertices.len() as u32
+        }
+        r.counts[0] = upload(device, queue, &mut r.vertices, &mut r.capacities[0], &self.vertices);
+        r.counts[1] = upload(device, queue, &mut r.edges, &mut r.capacities[1], &self.edges);
         vec![]
     }
     fn paint(&self, _: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, resources: &egui_wgpu::CallbackResources) {
