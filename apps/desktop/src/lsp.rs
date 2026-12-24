@@ -50,7 +50,7 @@ mod tests{
 
 use std::{path::Path,process::{Child,ChildStdin,Command,Stdio},sync::mpsc::{self,Receiver}};
 use serde_json::{Value,json};
-pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, next_id:i64, pending:Option<i64>, pub hover:Option<String>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<String>>}
+pub struct Session{child:Child,input:ChildStdin,events:Receiver<Result<Value,String>>,pub ready:bool, next_id:i64, pending:Option<i64>, completion_id:Option<i64>, pub completions:Vec<String>, pub hover:Option<String>, documents:std::collections::BTreeMap<String,(i64,String)>, pub diagnostics:std::collections::BTreeMap<String,Vec<String>>}
 impl Session{
     pub fn start(root:&Path)->Result<Self,String>{
         let root=root.canonicalize().map_err(|e|e.to_string())?;
@@ -63,7 +63,7 @@ impl Session{
             let mut reader=std::io::BufReader::new(output);
             loop{match receive(&mut reader){Ok(Some(v))=>{if tx.send(Ok(v)).is_err(){break;}},Ok(None)=>break,Err(e)=>{let _=tx.send(Err(e));break;}}}
         });
-        let mut session=Self{child,input,events,ready:false,next_id:2,pending:None,hover:None,documents:Default::default(),diagnostics:Default::default()};
+        let mut session=Self{child,input,events,ready:false,next_id:2,pending:None,completion_id:None,completions:Vec::new(),hover:None,documents:Default::default(),diagnostics:Default::default()};
         send(&mut session.input,&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":std::process::id(),"rootUri":uri,"capabilities":{"general":{"positionEncodings":["utf-16"]}},"initializationOptions":{"cargo":{"buildScripts":{"enable":false}},"procMacro":{"enable":false}}}}))?;
         Ok(session)
     }
@@ -92,6 +92,15 @@ impl Session{
         }
         Ok(())
     }
+    pub fn request_completion(&mut self,path:&Path,source:&str,index:usize)->Result<(),String>{
+        if !self.ready{return Err("Language server not ready".into());}
+        let uri=file_uri(path)?;
+        if !self.documents.get(&uri).is_some_and(|(_,text)|text==source){return Err("Wait for document synchronization".into());}
+        let (line,character)=position(source,index);
+        let id=self.next_id;self.next_id+=1;
+        send(&mut self.input,&json!({"jsonrpc":"2.0","id":id,"method":"textDocument/completion","params":{"textDocument":{"uri":uri},"position":{"line":line,"character":character},"context":{"triggerKind":1}}}))?;
+        self.completion_id=Some(id);self.completions.clear();Ok(())
+    }
     pub fn request_hover(&mut self,path:&Path,source:&str,index:usize)->Result<(),String>{
         if !self.ready{return Err("Language server not ready".into());}
         let uri=file_uri(path)?;
@@ -114,6 +123,10 @@ impl Session{
                 if v.get("result").is_none(){return Err("Invalid initialize response".into());}
                 send(&mut self.input,&json!({"jsonrpc":"2.0","method":"initialized","params":{}}))?;
                 self.ready=true;
+            }else if self.completion_id.is_some()&&v["id"].as_i64()==self.completion_id&&v.get("method").is_none(){
+                self.completion_id=None;
+                let result=&v["result"];
+                self.completions=result.as_array().or_else(||result["items"].as_array()).map(|items|items.iter().take(200).filter_map(|item|item["label"].as_str().map(|label|format!("{}  {}",label,item["detail"].as_str().unwrap_or("")))).collect()).unwrap_or_default();
             }else if self.pending.is_some()&&v["id"].as_i64()==self.pending&&v.get("method").is_none(){
                 self.pending=None;
                 let contents=&v["result"]["contents"];
