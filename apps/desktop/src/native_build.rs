@@ -6,6 +6,13 @@ pub struct Location {pub path:PathBuf,pub line:usize,pub column:usize}
 pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>, logs:Vec<String>, log_rx:Option<Receiver<String>>, locations:Vec<Location>, jump:Option<Location>}
 impl Build{
     pub fn diagnostic_context(&self)->String{let mut lines=Vec::new();let mut size=0;for line in self.logs.iter().rev(){if size+line.len()+1>16000{break;}size+=line.len()+1;lines.push(line.as_str());}lines.reverse();lines.join("\n")}
+    pub fn start(&mut self,dirty:bool)->Result<(),String>{
+        if self.running()||dirty||!self.trusted{return Err("Build requires saved source, explicit trust and an idle worker".into());}
+        let manifest=PathBuf::from(&self.manifest);let package=self.package.clone();
+        let(tx,rx)=mpsc::channel();self.receiver=Some(rx);
+        let(log_tx,log_rx)=mpsc::channel();self.log_rx=Some(log_rx);self.logs.clear();self.locations.clear();self.jump=None;self.trusted=false;
+        std::thread::spawn(move||{let _=tx.send(run(manifest,package,log_tx));});Ok(())
+    }
     pub fn running(&self)->bool{self.receiver.is_some()}
     pub fn poll(&mut self)->Option<Result<PathBuf,String>>{
         if let Some(rx)=&self.log_rx {
@@ -31,10 +38,7 @@ impl Build{
             ui.checkbox(&mut self.trusted,"I trust this source and its dependencies (not sandboxed)");
         });
         if ui.add_enabled(self.trusted&&!self.running()&&!dirty,egui::Button::new("Build and run Rust model")).clicked(){
-            let manifest=PathBuf::from(&self.manifest);let package=self.package.clone();
-            let (tx,rx)=mpsc::channel();self.receiver=Some(rx);
-            let (log_tx,log_rx)=mpsc::channel();self.log_rx=Some(log_rx);self.logs.clear();self.locations.clear();self.jump=None;
-            std::thread::spawn(move||{let _=tx.send(run(manifest,package,log_tx));});
+            let _=self.start(dirty);
         }
         if dirty{ui.label("Save all Rust source edits before building.");}
         if self.running(){ui.spinner();ui.label("Building native model…");}

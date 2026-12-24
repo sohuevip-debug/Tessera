@@ -5,6 +5,9 @@ mod tools;
 pub struct Assistant{endpoint:String,model:String,reply:String,status:String,history:Vec<Value>,proposal:Option<String>,include_source:bool,include_diagnostics:bool,receiver:Option<Receiver<Result<String,String>>>}
 impl Default for Assistant{fn default()->Self{Self{endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),history:Vec::new(),proposal:None,include_source:false,include_diagnostics:false,receiver:None}}}
 impl Assistant{
+    pub fn request_repair(&mut self,draft:&mut String){
+        *draft="Fix the build errors in the supplied Rust source. Preserve the intended CAD geometry and use only actual SDK APIs. Return one complete Rust source block.".into();self.include_source=true;self.include_diagnostics=true;
+    }
     pub fn take_proposal(&mut self)->Option<String>{self.proposal.take()}
     pub fn show(&mut self,ui:&mut egui::Ui,draft:&mut String,source:Option<&str>,diagnostics:&str){
         if let Some(rx)=&self.receiver{

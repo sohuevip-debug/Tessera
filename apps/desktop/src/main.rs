@@ -344,6 +344,9 @@ impl eframe::App for TesseraApp {
                 if ui.small_button("Hide").clicked(){self.show_agent=false;}
             });
             ui.separator();
+            if ui.add_enabled(!self.native_build.running()&&self.rust_editor.active_source().is_some()&&!self.native_build.diagnostic_context().is_empty(),egui::Button::new("Prepare AI build repair")).clicked(){
+                self.agent.request_repair(&mut self.agent_draft);
+            }
             self.agent.show(ui,&mut self.agent_draft,self.rust_editor.active_source(),&self.native_build.diagnostic_context());
             if let Some(source)=self.agent.take_proposal(){
                 self.status=match self.rust_editor.stage_agent_source(source){Ok(())=>{self.show_rust=true;self.layout.show_source=true;"AI source staged; review before saving".into()},Err(e)=>e};
