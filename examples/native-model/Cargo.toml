@@ -1,0 +1,7 @@
+[package]
+name = "tessera-native-model-example"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[dependencies]
+tessera-cadrum = { path = "../../packages/plugins/cadrum" }

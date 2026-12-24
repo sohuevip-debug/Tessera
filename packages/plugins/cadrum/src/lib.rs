@@ -1,6 +1,7 @@
 //! Native OCCT / cadrum plugin. Holds the precise B-Rep; tessellation is for drawing only.
+pub mod sdk;
 use std::io::Write;
-use cadrum::{DVec3, Solid};
+use cadrum::Solid;
 use tessera_geometry::{ModelDefinition, PreviewMesh, ShapeSpec};
 use tessera_runtime::GeometryKernel;
 
@@ -18,24 +19,11 @@ impl GeometryKernel for CadrumKernel {
         request.validate()?;
         let shape = match request.shape.clone() {
             ShapeSpec::Box { length, width, height } =>
-                Solid::cube(DVec3::ZERO, DVec3::new(length, width, height)),
+                sdk::box_solid(length, width, height)?,
             ShapeSpec::Cylinder { radius, height } =>
-                Solid::cylinder(radius, DVec3::Z * height),
+                sdk::cylinder(radius, height)?,
         };
-        let tess = Solid::mesh([&shape], Default::default()).map_err(|e| e.to_string())?;
-        let indices = tess.indices.into_iter()
-            .map(|i| u32::try_from(i).map_err(|_| "Mesh index exceeds u32".to_owned()))
-            .collect::<Result<Vec<_>, _>>()?;
-        let artifact = PreviewMesh {
-            vertices: tess.vertices.into_iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect(),
-            normals: tess.normals.into_iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect(),
-            indices,
-            face_ids: tess.face_ids,
-            edges: tess.edges.into_iter().map(|p| if p.is_nan() { None } else { Some([p.x as f32, p.y as f32, p.z as f32]) }).collect(),
-            volume_mm3: shape.volume(),
-            solid_id: shape.id(),
-        };
-        artifact.validate()?;
+        let artifact = sdk::preview(&shape)?;
         self.solid = Some(shape);
         Ok(artifact)
     }
