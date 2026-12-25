@@ -2,9 +2,10 @@
 use std::{io::Read,sync::{mpsc::{self,Receiver},Arc,atomic::{AtomicBool,Ordering}},time::Duration};
 use serde_json::{json,Value};
 mod tools;
+mod stream;
 const MAX_REPAIR_ATTEMPTS:usize=3;
-pub struct Assistant{repair_pending:bool,repair_attempts:usize,endpoint:String,model:String,reply:String,status:String,history:Vec<Value>,display_history:Vec<(String,String)>,proposal:Option<String>,request_source:Option<String>,request_path:Option<std::path::PathBuf>,conversation_provider:Option<(String,String)>,include_source:bool,include_diagnostics:bool,progress:Arc<std::sync::Mutex<String>>,cancel:Arc<AtomicBool>,receiver:Option<Receiver<Result<String,String>>>}
-impl Default for Assistant{fn default()->Self{Self{repair_pending:false,repair_attempts:0,endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),history:Vec::new(),display_history:Vec::new(),proposal:None,request_source:None,request_path:None,conversation_provider:None,include_source:false,include_diagnostics:false,progress:Arc::new(std::sync::Mutex::new(String::new())),cancel:Arc::new(AtomicBool::new(false)),receiver:None}}}
+pub struct Assistant{repair_pending:bool,repair_attempts:usize,endpoint:String,model:String,reply:String,status:String,history:Vec<Value>,display_history:Vec<(String,String)>,proposal:Option<String>,request_source:Option<String>,request_path:Option<std::path::PathBuf>,conversation_provider:Option<(String,String)>,include_source:bool,include_diagnostics:bool,progress:Arc<std::sync::Mutex<String>>,stream_preview:Arc<std::sync::Mutex<String>>,cancel:Arc<AtomicBool>,receiver:Option<Receiver<Result<String,String>>>}
+impl Default for Assistant{fn default()->Self{Self{repair_pending:false,repair_attempts:0,endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),history:Vec::new(),display_history:Vec::new(),proposal:None,request_source:None,request_path:None,conversation_provider:None,include_source:false,include_diagnostics:false,progress:Arc::new(std::sync::Mutex::new(String::new())),stream_preview:Arc::new(std::sync::Mutex::new(String::new())),cancel:Arc::new(AtomicBool::new(false)),receiver:None}}}
 impl Assistant{
     pub fn request_repair(&mut self,draft:&mut String){
         if self.receiver.is_some()||self.repair_attempts>=MAX_REPAIR_ATTEMPTS{return;}
@@ -30,6 +31,7 @@ impl Assistant{
                 ui.label(message);
                 ui.separator();
             }
+            if self.receiver.is_some(){if let Ok(p)=self.stream_preview.lock(){if !p.is_empty(){ui.strong("Assistant (streaming)");ui.label(p.as_str());}}}
         });
         let provider_editable=self.receiver.is_none()&&self.history.is_empty();
         ui.add_enabled(provider_editable,egui::TextEdit::singleline(&mut self.endpoint));
@@ -57,7 +59,8 @@ impl Assistant{
             let(tx,rx)=mpsc::channel();self.receiver=Some(rx);self.status="Request running".into();self.reply.clear();
             self.cancel=Arc::new(AtomicBool::new(false));let cancel=self.cancel.clone();
             self.progress=Arc::new(std::sync::Mutex::new("Connecting to provider".into()));let progress=self.progress.clone();
-            std::thread::spawn(move||{let _=tx.send(request(&endpoint,&model,&messages,&cancel,&progress));});
+            self.stream_preview=Arc::new(std::sync::Mutex::new(String::new()));let preview=self.stream_preview.clone();
+            std::thread::spawn(move||{let _=tx.send(request(&endpoint,&model,&messages,&cancel,&progress,&preview));});
         }
         if self.receiver.is_some(){ui.horizontal(|ui|{ui.spinner();let cancelled=self.cancel.load(Ordering::Relaxed);let progress=self.progress.lock().map(|p|p.clone()).unwrap_or_default();ui.label(if cancelled{"Cancelling…"}else{progress.as_str()});if ui.add_enabled(!cancelled,egui::Button::new("Cancel")).clicked(){self.cancel.store(true,Ordering::Relaxed);}});}
         ui.label(&self.status);
@@ -73,7 +76,7 @@ impl Assistant{
         }
     }
 }
-fn request(endpoint:&str,model:&str,history:&[Value],cancel:&AtomicBool,progress:&std::sync::Mutex<String>)->Result<String,String>{
+fn request(endpoint:&str,model:&str,history:&[Value],cancel:&AtomicBool,progress:&std::sync::Mutex<String>,preview:&std::sync::Mutex<String>)->Result<String,String>{
     let url=reqwest::Url::parse(endpoint).map_err(|_|"Invalid provider URL")?;
     if url.scheme()!="https"||url.host_str().is_none()||!url.username().is_empty()||url.password().is_some(){return Err("Provider must use HTTPS without embedded credentials".into());}
     if history.iter().any(|m|m["content"].as_str().unwrap_or("").len()>65536)||serde_json::to_vec(history).map_err(|_|"Invalid conversation")?.len()>262144||model.len()>256{return Err("Request exceeds size limit".into());}
@@ -82,16 +85,20 @@ fn request(endpoint:&str,model:&str,history:&[Value],cancel:&AtomicBool,progress
     let mut messages=vec![json!({"role":"system","content":format!("You are Tessera CAD assistant. Use the supplied SDK reference, do not invent APIs. Return Rust source in a fenced rust block when asked to build a model. Never claim unexecuted code was executed.\n{}",include_str!("agent_sdk.txt"))})];
     messages.extend_from_slice(history);
     for round in 0..4 {
+    if let Ok(mut p)=preview.lock(){p.clear();}
     if let Ok(mut p)=progress.lock(){*p=format!("Waiting for provider (round {}/4)",round+1);}
     if cancel.load(Ordering::Relaxed){return Err("Request cancelled".into());}
-    let response=client.post(url.clone()).bearer_auth(&key).json(&json!({"model":model,"messages":messages,"tools":tools::definitions()})).send().map_err(|_|"Provider request failed")?;
+    let response=client.post(url.clone()).bearer_auth(&key).json(&json!({"model":model,"messages":messages,"tools":tools::definitions(),"stream":true})).send().map_err(|_|"Provider request failed")?;
     if !response.status().is_success(){return Err(format!("Provider HTTP {}",response.status()));}
     if let Ok(mut p)=progress.lock(){*p="Receiving response".into();}
+    let streaming=response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).is_some_and(|v|v.starts_with("text/event-stream"));
+    let message=if streaming{stream::read_stream(response,cancel,|s|{if let Ok(mut p)=preview.lock(){p.push_str(s);}})?}else{
     let mut bytes=Vec::new();response.take(2_097_153).read_to_end(&mut bytes).map_err(|_|"Cannot read provider response")?;
     if bytes.len()>2_097_152{return Err("Provider response exceeds 2 MiB".into());}
     if cancel.load(Ordering::Relaxed){return Err("Request cancelled".into());}
     let value:Value=serde_json::from_slice(&bytes).map_err(|_|"Invalid provider response")?;
-    let message=&value["choices"][0]["message"];
+    value["choices"][0]["message"].clone()};
+    if cancel.load(Ordering::Relaxed){return Err("Request cancelled".into());}
     if let Some(calls)=message["tool_calls"].as_array().filter(|v|!v.is_empty()){
         if calls.len()>8{return Err("Too many tool calls".into());}
         messages.push(message.clone());
