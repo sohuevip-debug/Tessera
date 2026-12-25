@@ -1,6 +1,6 @@
 # Tessera
 
-**Tessera** is an experimental native Rust AI CAD desktop application. The product follows workbench architecture, with **egui + wgpu** replacing its web UI and **cadrum / OCCT** replacing the geometry backends.
+**Tessera** is an experimental native Rust AI CAD desktop application. The product follows workbench architecture。
 
 ## What actually works
 
