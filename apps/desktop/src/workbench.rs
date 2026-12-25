@@ -100,7 +100,24 @@ impl Layout {
         if let Some(parent)=path.parent() { std::fs::create_dir_all(parent).map_err(|e|e.to_string())?; }
         let bytes=serde_json::to_vec_pretty(self).map_err(|e|e.to_string())?;
         Self::decode(&bytes)?;
-        std::fs::write(path,bytes).map_err(|e|e.to_string())
+        use std::io::Write;
+        // Stage on the same filesystem, then replace only after a complete write.
+        let parent=path.parent().unwrap_or_else(||Path::new("."));
+        let mut staged=None;
+        for i in 0..32 {
+            let candidate=parent.join(format!(".layout-{}-{i}.tmp",std::process::id()));
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate){
+                Ok(file)=>{staged=Some((candidate,file));break;}
+                Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>continue,
+                Err(e)=>return Err(e.to_string()),
+            }
+        }
+        let (candidate,mut file)=staged.ok_or("Cannot allocate layout temporary file")?;
+        let written=file.write_all(&bytes).and_then(|_|file.sync_all());
+        drop(file);
+        let result=written.and_then(|_|std::fs::rename(&candidate,path));
+        if result.is_err(){let _=std::fs::remove_file(&candidate);}
+        result.map_err(|e|e.to_string())
     }
 }
 #[cfg(test)]
