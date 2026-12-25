@@ -4,8 +4,8 @@ use serde_json::{json,Value};
 mod tools;
 mod stream;
 const MAX_REPAIR_ATTEMPTS:usize=3;
-pub struct Assistant{repair_pending:bool,repair_attempts:usize,endpoint:String,model:String,reply:String,status:String,history:Vec<Value>,display_history:Vec<(String,String)>,proposal:Option<String>,request_source:Option<String>,request_path:Option<std::path::PathBuf>,conversation_provider:Option<(String,String)>,include_source:bool,include_diagnostics:bool,progress:Arc<std::sync::Mutex<String>>,stream_preview:Arc<std::sync::Mutex<String>>,cancel:Arc<AtomicBool>,receiver:Option<Receiver<Result<String,String>>>}
-impl Default for Assistant{fn default()->Self{Self{repair_pending:false,repair_attempts:0,endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),history:Vec::new(),display_history:Vec::new(),proposal:None,request_source:None,request_path:None,conversation_provider:None,include_source:false,include_diagnostics:false,progress:Arc::new(std::sync::Mutex::new(String::new())),stream_preview:Arc::new(std::sync::Mutex::new(String::new())),cancel:Arc::new(AtomicBool::new(false)),receiver:None}}}
+pub struct Assistant{repair_pending:bool,repair_attempts:usize,pending_draft:Option<String>,endpoint:String,model:String,reply:String,status:String,history:Vec<Value>,display_history:Vec<(String,String)>,proposal:Option<String>,request_source:Option<String>,request_path:Option<std::path::PathBuf>,conversation_provider:Option<(String,String)>,include_source:bool,include_diagnostics:bool,progress:Arc<std::sync::Mutex<String>>,stream_preview:Arc<std::sync::Mutex<String>>,cancel:Arc<AtomicBool>,receiver:Option<Receiver<Result<String,String>>>}
+impl Default for Assistant{fn default()->Self{Self{repair_pending:false,repair_attempts:0,pending_draft:None,endpoint:"https://api.openai.com/v1/chat/completions".into(),model:String::new(),reply:String::new(),status:String::new(),history:Vec::new(),display_history:Vec::new(),proposal:None,request_source:None,request_path:None,conversation_provider:None,include_source:false,include_diagnostics:false,progress:Arc::new(std::sync::Mutex::new(String::new())),stream_preview:Arc::new(std::sync::Mutex::new(String::new())),cancel:Arc::new(AtomicBool::new(false)),receiver:None}}}
 impl Assistant{
     pub fn request_repair(&mut self,draft:&mut String){
         if self.receiver.is_some()||self.repair_attempts>=MAX_REPAIR_ATTEMPTS{return;}
@@ -17,8 +17,8 @@ impl Assistant{
     pub fn show(&mut self,ui:&mut egui::Ui,draft:&mut String,source:Option<&str>,path:Option<&std::path::Path>,diagnostics:&str){
         if let Some(rx)=&self.receiver{
             match rx.try_recv(){
-                Ok(result)=>{self.receiver=None;let result=if self.cancel.load(Ordering::Relaxed){Err("Request cancelled".into())}else{result};match result{Ok(text)=>{self.history.push(json!({"role":"assistant","content":text.clone()}));self.display_history.push(("Assistant".into(),text.clone()));self.reply=text;self.status="Response received; review before using".into();},Err(e)=>{self.history.pop();self.display_history.pop();self.status=e;self.request_source=None;self.request_path=None;self.proposal=None}}},
-                Err(mpsc::TryRecvError::Disconnected)=>{self.receiver=None;self.history.pop();self.display_history.pop();self.status="Request worker stopped".into();self.request_source=None;self.request_path=None;self.proposal=None;},
+                Ok(result)=>{self.receiver=None;let result=if self.cancel.load(Ordering::Relaxed){Err("Request cancelled".into())}else{result};match result{Ok(text)=>{self.pending_draft=None;self.history.push(json!({"role":"assistant","content":text.clone()}));self.display_history.push(("Assistant".into(),text.clone()));self.reply=text;self.status="Response received; review before using".into();},Err(e)=>{if let Some(previous)=self.pending_draft.take(){if draft.is_empty(){*draft=previous;}else{draft.push_str("\n\n");draft.push_str(&previous);}}self.history.pop();self.display_history.pop();self.status=e;self.request_source=None;self.request_path=None;self.proposal=None}}},
+                Err(mpsc::TryRecvError::Disconnected)=>{self.receiver=None;if let Some(previous)=self.pending_draft.take(){if draft.is_empty(){*draft=previous;}else{draft.push_str("\n\n");draft.push_str(&previous);}}self.history.pop();self.display_history.pop();self.status="Request worker stopped".into();self.request_source=None;self.request_path=None;self.proposal=None;},
                 Err(mpsc::TryRecvError::Empty)=>{ui.ctx().request_repaint_after(Duration::from_millis(100));}
             }
         }
@@ -38,7 +38,7 @@ impl Assistant{
         ui.add_enabled(provider_editable,egui::TextEdit::singleline(&mut self.model).hint_text("Model ID"));
         if !provider_editable{ui.label("Start a new conversation to change provider or model.");}
         ui.label("API key: TESSERA_API_KEY environment variable (not saved)");
-        ui.add(egui::TextEdit::multiline(draft).desired_rows(6).hint_text("Describe the CAD model"));
+        ui.add_enabled(self.receiver.is_none(),egui::TextEdit::multiline(draft).desired_rows(6).hint_text("Describe the CAD model"));
         ui.checkbox(&mut self.include_source,"Include active Rust source");
         ui.checkbox(&mut self.include_diagnostics,"Include recent build diagnostics");
         ui.label("Send transmits conversation history and selected context to the configured provider. Review source and logs for secrets.");
@@ -54,7 +54,7 @@ impl Assistant{
             if self.history.len()>=40{self.history.drain(..2);self.display_history.drain(..2);}
             self.display_history.push(("You".into(),draft.clone()));
             self.history.push(json!({"role":"user","content":prompt}));
-            draft.clear();
+            self.pending_draft=Some(std::mem::take(draft));
             let messages=self.history.clone();
             let(tx,rx)=mpsc::channel();self.receiver=Some(rx);self.status="Request running".into();self.reply.clear();
             self.cancel=Arc::new(AtomicBool::new(false));let cancel=self.cancel.clone();
