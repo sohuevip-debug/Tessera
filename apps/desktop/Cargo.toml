@@ -9,6 +9,8 @@ eframe.workspace = true
 egui.workspace = true
 tessera-project = { path = "../../packages/core/project" }
 tessera-runtime = { path = "../../packages/runtime" }
+tessera-agent = { path = "../../packages/agent" }
+tessera-geometry = { path = "../../packages/core/geometry" }
 tessera-cadrum = { path = "../../packages/plugins/cadrum" }
 tessera-viewer = { path = "../../packages/viewer" }
 

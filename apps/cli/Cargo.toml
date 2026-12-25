@@ -5,7 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+tessera-agent = { path = "../../packages/agent" }
 tessera-cadrum = { path = "../../packages/plugins/cadrum" }
 tessera-geometry = { path = "../../packages/core/geometry" }
 tessera-project = { path = "../../packages/core/project" }
 tessera-runtime = { path = "../../packages/runtime" }
+serde_json.workspace = true

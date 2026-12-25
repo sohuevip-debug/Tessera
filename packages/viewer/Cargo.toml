@@ -10,3 +10,7 @@ tessera-geometry = { path = "../core/geometry" }
 
 eframe.workspace = true
 bytemuck = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+naga = { version = "30.0.2", features = ["wgsl-in"] }
+serde_json.workspace = true

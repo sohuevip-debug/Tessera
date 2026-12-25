@@ -15,10 +15,10 @@
 | packages/core/project | packages/core/project | Versioned local document, partial |
 | packages/runtime | packages/runtime | Build lifecycle and kernel trait, partial |
 | packages/plugins/opencascade / replicad | packages/plugins/cadrum | Native OCCT via cadrum, two primitives only |
-| packages/viewer | packages/viewer | Basic orbit/edges/mesh preview, **not** Tau renderer parity |
-| packages/cli | apps/cli | Headless STEP exporter, partial |
-| packages/agent-host, libs/agent-tools | not ported | Not implemented |
-| packages/workbench | apps/desktop | Basic panels; docking not implemented |
+| packages/viewer | packages/viewer | Profile-driven wgpu renderer (IBL, backdrop, tone mapping); shadows/AO/post/grid pending |
+| packages/cli | apps/cli | Headless STEP exporter and trusted Rust model build, partial |
+| packages/agent-host, libs/agent-tools | not ported | Minimal OpenAI-compatible chat panel only |
+| packages/workbench | apps/desktop | Basic panels and pane drag; real docking not implemented |
 | packages/mcp / GeoSpec | not ported | Not implemented |
 
 ## Non-negotiable design boundaries
@@ -33,8 +33,6 @@
 
 ## Next implementation batch
 
-- Read Tau viewer rendering sources, gather Windows screenshots, calibrate camera, lights, grid, material and colors.
-- Implement wgpu render pipeline with depth, PBR, edge overlays and picking by B-Rep IDs.
-- Replace bootstrap JSON editor with a safe Rust code-based modeling runtime, retaining stable Tau runtime/plugin contracts.
-- Port Tau workbench layout records, dock system, theme tokens, editor behavior and Agent tools.
-- Add Geometry/GeoSpec validation and unit/visual parity CI.
+See `docs/MIGRATION_STATUS.md` for the phase audit and ordered batch plan. Next: parity inventories
+(feature, UI, agent tools, cadrum API, architecture, license), then runtime/plugin abstraction and project
+model coverage, then renderer shadows/AO/post parity.

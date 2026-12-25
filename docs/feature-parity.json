@@ -1,0 +1,394 @@
+{
+  "schema": 1,
+  "tauCommit": "6b9cfc2f2b6532649c9c4aa35649d047288e6999",
+  "note": "Inventory of Tau modules and their Tessera status. status: implemented | partial | minimal | missing | out_of_scope. Based on directory inspection of D:/navifuse/tau and D:/navifuse/Tessera at the audit date; updated as batches land.",
+  "areas": [
+    {
+      "id": "runtime",
+      "tau": [
+        "packages/runtime"
+      ],
+      "tessera": [
+        "packages/runtime"
+      ],
+      "status": "partial",
+      "notes": "GeometryKernel trait, DocumentRuntime lifecycle, kernel registry, evaluation middleware, exact-native snapshot cache (LRU 16), BREP/STEP import, Rust model build pipeline (source/parameter caches, cancellation, Cargo JSON diagnostics, sandboxed execution), legacy rust_source compile_trusted; no worker process or document event model."
+    },
+    {
+      "id": "core",
+      "tau": [
+        "packages/core"
+      ],
+      "tessera": [
+        "packages/core/geometry",
+        "packages/core/project"
+      ],
+      "status": "partial",
+      "notes": "ShapeSpec v2 (primitives, extrude/revolve, booleans, fillet/chamfer/shell, translate/mirror, loft/sweep, plus torus/rotate/scale), TessellationQuality, per-face material table in PreviewMesh, binary STL export of the display mesh; versioned project JSON, parameters and dotted-path bindings."
+    },
+    {
+      "id": "viewer",
+      "tau": [
+        "packages/viewer"
+      ],
+      "tessera": [
+        "packages/viewer"
+      ],
+      "status": "partial",
+      "notes": "Profile-driven wgpu renderer: IBL, backdrop, Neutral tone mapping, per-face material table, ground shadow bake + composite floor light, world-fixed key light with self-shadow atlas, ground occlusion, half-res GTAO + joint-bilateral denoise + guided upsample, AO composite modes/stages, page-backdrop restore, viewport FXAA (toggleable), infinite grid (toggleable), 1 CSS px fat edges with selected-edge yellow emphasis, Tau camera domain (fov/near/far, fit/frame/clip), chunked GPU buffers, async mesh cache, picking. Pending: screenshot parity vs Tau Windows, authored roughness/metalness, emission/transmission post inputs, matcap/section clip, hover emphasis, PMREM prefiltering, instancing beyond key bake."
+    },
+    {
+      "id": "camera",
+      "tau": [
+        "packages/camera"
+      ],
+      "tessera": [
+        "packages/viewer"
+      ],
+      "status": "partial",
+      "notes": "camera.rs port of Tau camera-domain.ts: orbit, pan, zoom, fov (0 = orthographic, default 60, max 179), perspective/orthographic frame fitting, near/far clip planes from camera bounds, up-vector resolution; projection coefficients shared with shaders and picking. No saved per-view camera state or Tau workspace camera presets."
+    },
+    {
+      "id": "three",
+      "tau": [
+        "packages/three"
+      ],
+      "tessera": [
+        "packages/viewer/src/gpu.rs",
+        "packages/viewer/src/cad.wgsl"
+      ],
+      "status": "partial",
+      "notes": "wgpu/WGSL equivalents for lighting, backdrop, tone mapping, GTAO/FXAA/grid/edges; no node-material system; PMREM replaced by analytic softbox + GGX split-sum; instancing only for the key atlas."
+    },
+    {
+      "id": "parameters",
+      "tau": [
+        "packages/parameters"
+      ],
+      "tessera": [
+        "packages/core/project/src/parameters.rs",
+        "apps/desktop/src/parameter_editor.rs"
+      ],
+      "status": "partial",
+      "notes": "Expression evaluator with cycle/depth/budget checks; project parameters are passed to native model builds as TESSERA_PARAM_<name>; agent get_parameters/apply_parameter_operation (set/delete on the saved project file); live rebuild wiring partial."
+    },
+    {
+      "id": "units",
+      "tau": [
+        "packages/units"
+      ],
+      "tessera": [
+        "packages/core/geometry"
+      ],
+      "status": "partial",
+      "notes": "Millimetres only; other units rejected."
+    },
+    {
+      "id": "rpc",
+      "tau": [
+        "packages/rpc"
+      ],
+      "tessera": [],
+      "status": "missing",
+      "notes": "No RPC layer or typed client/server channels."
+    },
+    {
+      "id": "filesystem",
+      "tau": [
+        "packages/filesystem"
+      ],
+      "tessera": [
+        "apps/desktop/src/files.rs"
+      ],
+      "status": "partial",
+      "notes": "Workspace tree listing plus sandboxed agent file tools (read/edit/create/delete/list/grep/glob with path-escape rejection); no watcher or fs-bridge."
+    },
+    {
+      "id": "workbench",
+      "tau": [
+        "packages/workbench"
+      ],
+      "tessera": [
+        "apps/desktop/src/workbench.rs"
+      ],
+      "status": "partial",
+      "notes": "Custom pane drag layout and tab model; no Tau dock records/persistence."
+    },
+    {
+      "id": "workbench_panes",
+      "tau": [
+        "packages/workbench-panes"
+      ],
+      "tessera": [
+        "apps/desktop/src/main.rs"
+      ],
+      "status": "partial",
+      "notes": "Parameters, files, export and native solids list; agent panel shows todos/questions; dedicated Model tree, Motion and Share panes missing."
+    },
+    {
+      "id": "agent_host",
+      "tau": [
+        "packages/agent-host"
+      ],
+      "tessera": [
+        "packages/agent/src/host.rs",
+        "apps/desktop/src/agent.rs"
+      ],
+      "status": "partial",
+      "notes": "tessera-agent crate: Provider abstraction (OpenAI-compatible streaming provider in the desktop), multi-step tool loop, execution-mode scheduler (shared concurrently / exclusive alone / sequential after message), capability-derived tool listing, transcript in call order. Desktop runs tools headlessly against the project directory and a private OCCT kernel; no UI-thread tool execution or screenshots."
+    },
+    {
+      "id": "agent_plugin",
+      "tau": [
+        "packages/agent-plugin"
+      ],
+      "tessera": [],
+      "status": "missing",
+      "notes": "Not ported."
+    },
+    {
+      "id": "agent_tools",
+      "tau": [
+        "libs/agent-tools"
+      ],
+      "tessera": [
+        "packages/agent/src/registry.rs",
+        "packages/agent/src/files.rs",
+        "packages/agent/src/skills.rs",
+        "packages/agent/src/geospec.rs",
+        "packages/agent/src/workbench.rs",
+        "packages/agent/src/shell.rs",
+        "apps/desktop/src/agent/executor.rs"
+      ],
+      "status": "partial",
+      "notes": "Tau's 30 tool names and execution modes registered; capability-derived offering. Implemented: file tools (7), evaluate_model, export_model (STEP/STL), get_parameters, apply_parameter_operation, test_model (GeoSpec subset), use_skill, update_todos, ask_questions, send_files, shell (opt-in TESSERA_AGENT_SHELL=1), get_native_sdk. Not offered: web, machine/job, screenshot/images, history, arrange_workbench; install_packages returns unsupported."
+    },
+    {
+      "id": "chat",
+      "tau": [
+        "libs/chat"
+      ],
+      "tessera": [
+        "apps/desktop/src/agent.rs"
+      ],
+      "status": "partial",
+      "notes": "Desktop Assistant streams provider responses, runs the tool loop, stages Rust proposals with diff review, shows agent todos/questions/sent files; tool transcripts are not persisted across turns and there are no attachments or chat history records."
+    },
+    {
+      "id": "skills",
+      "tau": [
+        "packages/skills"
+      ],
+      "tessera": [
+        "packages/agent/src/skills.rs"
+      ],
+      "status": "partial",
+      "notes": "SKILL.md frontmatter (name/description) discovery under <project>/skills, name validation, size cap and use_skill resolution. No bundled skill catalogue or skill overlay."
+    },
+    {
+      "id": "mcp",
+      "tau": [
+        "packages/mcp"
+      ],
+      "tessera": [
+        "packages/agent/src/mcp.rs"
+      ],
+      "status": "partial",
+      "notes": "MCP stdio server (line-delimited JSON-RPC 2.0): initialize, ping, tools/list and tools/call over the same capability-derived registry, with tests. No MCP client and no desktop toggle yet."
+    },
+    {
+      "id": "cli",
+      "tau": [
+        "packages/cli"
+      ],
+      "tessera": [
+        "apps/cli"
+      ],
+      "status": "partial",
+      "notes": "JSON project to STEP, kernel selection (--kernel/--list-kernels), BREP and STEP import (--brep/--step), --build-model pipeline (sandboxed by default, --trusted/--param), --stl binary STL export, --geospec checks, legacy trusted Rust model compile; integration and perf tests in apps/cli/tests."
+    },
+    {
+      "id": "plugins",
+      "tau": [
+        "packages/plugins"
+      ],
+      "tessera": [
+        "packages/plugins/cadrum"
+      ],
+      "status": "partial",
+      "notes": "Kernel plugin registry with cadrum-occt registered first; no additional kernels."
+    },
+    {
+      "id": "geospec",
+      "tau": [
+        "packages/runtime (GeoSpec)",
+        "packages/plugins/*/agent"
+      ],
+      "tessera": [
+        "packages/agent/src/geospec.rs",
+        "apps/cli/src/main.rs"
+      ],
+      "status": "partial",
+      "notes": "Tessera-side GeoSpec subset: JSON test cases with shape + expected volume/area/faces/edges/bbox, strict validation, automatic repair (missing version/name, duplicate names, string numbers, shape kind case, loft.ruled default, tolerance) and metric comparison; CLI --geospec and agent test_model. Tau's TypeScript geospec runner/assertion DSL is not ported."
+    },
+    {
+      "id": "electrical",
+      "tau": [
+        "packages/electrical"
+      ],
+      "tessera": [],
+      "status": "missing",
+      "notes": "Not ported."
+    },
+    {
+      "id": "kinematics",
+      "tau": [
+        "packages/kinematics"
+      ],
+      "tessera": [],
+      "status": "missing",
+      "notes": "Motion pane and kinematics not ported."
+    },
+    {
+      "id": "spatial",
+      "tau": [
+        "packages/spatial"
+      ],
+      "tessera": [],
+      "status": "missing",
+      "notes": "Not ported."
+    },
+    {
+      "id": "jobs",
+      "tau": [
+        "packages/jobs",
+        "packages/jobs-solvers"
+      ],
+      "tessera": [],
+      "status": "missing",
+      "notes": "Print/job tools and solvers not ported."
+    },
+    {
+      "id": "revisions",
+      "tau": [
+        "packages/revisions"
+      ],
+      "tessera": [
+        "apps/desktop/src/history.rs"
+      ],
+      "status": "minimal",
+      "notes": "In-memory undo/redo in the desktop only; no revision store and the history tool is not offered by the agent host."
+    },
+    {
+      "id": "warehouse",
+      "tau": [
+        "packages/warehouse"
+      ],
+      "tessera": [],
+      "status": "missing",
+      "notes": "Not ported."
+    },
+    {
+      "id": "host",
+      "tau": [
+        "packages/host"
+      ],
+      "tessera": [],
+      "status": "missing",
+      "notes": "No remote host support."
+    },
+    {
+      "id": "sandbox",
+      "tau": [
+        "libs/sandbox"
+      ],
+      "tessera": [
+        "packages/runtime/src/build_pipeline.rs"
+      ],
+      "status": "partial",
+      "notes": "Untrusted model execution in a Windows Job Object (512 MiB, 20 s CPU, 1 active process, kill-on-close), scrubbed env, scratch dir, output cap, fail closed; see docs/sandbox-policy.md. Not covered: compile-time build scripts/proc macros, filesystem/network access, privilege drop, non-Windows Job Objects."
+    },
+    {
+      "id": "shell_service",
+      "tau": [
+        "libs/shell-service"
+      ],
+      "tessera": [
+        "packages/agent/src/shell.rs"
+      ],
+      "status": "partial",
+      "notes": "Opt-in shell tool (TESSERA_AGENT_SHELL=1): bare program + argument vector (no shell interpolation), project working directory, timeout, 64 KiB output cap, optional program allowlist; disabled by default so the tool is not offered."
+    },
+    {
+      "id": "memory",
+      "tau": [
+        "libs/memory"
+      ],
+      "tessera": [],
+      "status": "missing",
+      "notes": "Not ported."
+    },
+    {
+      "id": "types_ids_schema",
+      "tau": [
+        "libs/types",
+        "libs/ids",
+        "libs/json-schema",
+        "libs/grammars"
+      ],
+      "tessera": [
+        "packages/core/geometry",
+        "packages/core/project"
+      ],
+      "status": "partial",
+      "notes": "Rust types for model/project only; no shared schema registry or grammars."
+    },
+    {
+      "id": "events_telemetry",
+      "tau": [
+        "libs/events",
+        "libs/telemetry",
+        "libs/agent-observability"
+      ],
+      "tessera": [],
+      "status": "missing",
+      "notes": "Not ported."
+    },
+    {
+      "id": "desktop_app",
+      "tau": [
+        "apps/desktop"
+      ],
+      "tessera": [
+        "apps/desktop"
+      ],
+      "status": "partial",
+      "notes": "egui workbench with Tau token system (theme.rs), vector icons (icons.rs), pane registry and persisted display preferences (workbench.rs), Home window, Settings window (Appearance/Display/AI Provider/About), icon top bar, collapsible Files/Parameters/Export panes and pane shortcuts. Remaining Tau windows/panes and the component library are not ported."
+    },
+    {
+      "id": "ui_app",
+      "tau": [
+        "apps/ui"
+      ],
+      "tessera": [
+        "apps/desktop"
+      ],
+      "status": "partial",
+      "notes": "Home, workspace and a four-tab Settings window are present; routes projects_/parts/plugins/machines/welcome/import/preview, dedicated Model tree/Motion/Share panes and the shadcn/Radix-style component library remain pending."
+    },
+    {
+      "id": "cloud_services",
+      "tau": [
+        "apps/api",
+        "apps/www",
+        "apps/storage",
+        "apps/billing-e2e",
+        "apps/mirror",
+        "apps/maintenance"
+      ],
+      "tessera": [],
+      "status": "out_of_scope",
+      "notes": "Cloud/web accounts and billing are outside the native desktop port unless later required."
+    }
+  ]
+}

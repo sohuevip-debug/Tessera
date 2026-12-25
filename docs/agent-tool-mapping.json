@@ -1,0 +1,242 @@
+{
+  "schema": 1,
+  "tauCommit": "6b9cfc2f2b6532649c9c4aa35649d047288e6999",
+  "sources": [
+    "libs/chat/src/constants/tool.constants.ts",
+    "libs/agent-tools/src/registry/tool-registry.ts",
+    "libs/agent-tools/src/registry/machine-tool-registry.ts",
+    "libs/agent-tools/src/registry/web-tools.ts",
+    "libs/agent-tools/src/registry/shell-tool.ts"
+  ],
+  "note": "All 30 names in Tau's toolName constant with the execution mode registered by the first-party tool registry, and Tessera's status in the tessera-agent host (packages/agent + apps/desktop/src/agent). Tools are offered to the model only when the desktop host grants the capability they need; the 'manual_ui' column lists the equivalent manual action.",
+  "execution_modes": [
+    "shared",
+    "exclusive",
+    "sequential"
+  ],
+  "tools": [
+    {
+      "name": "web_search",
+      "executionMode": "shared",
+      "tessera": "missing",
+      "manual_ui": null
+    },
+    {
+      "name": "web_browser",
+      "executionMode": "shared",
+      "tessera": "missing",
+      "manual_ui": null
+    },
+    {
+      "name": "test_model",
+      "executionMode": "shared",
+      "tessera": "implemented",
+      "manual_ui": null,
+      "notes": "Tessera GeoSpec subset (packages/agent/src/geospec.rs, desktop test_model, CLI --geospec)"
+    },
+    {
+      "name": "use_skill",
+      "executionMode": "shared",
+      "tessera": "implemented",
+      "manual_ui": null,
+      "notes": "packages/agent/src/skills.rs + desktop use_skill"
+    },
+    {
+      "name": "read_file",
+      "executionMode": "shared",
+      "tessera": "implemented",
+      "manual_ui": "Files panel / project open",
+      "notes": "packages/agent/src/files.rs"
+    },
+    {
+      "name": "edit_file",
+      "executionMode": "exclusive",
+      "tessera": "implemented",
+      "manual_ui": "JSON editor / Rust editor / AI proposal",
+      "notes": "packages/agent/src/files.rs"
+    },
+    {
+      "name": "arrange_workbench",
+      "executionMode": "exclusive",
+      "tessera": "missing",
+      "manual_ui": "Pane drag layout",
+      "notes": "Not offered: no workbench client in the agent host"
+    },
+    {
+      "name": "list_directory",
+      "executionMode": "shared",
+      "tessera": "implemented",
+      "manual_ui": "Files panel",
+      "notes": "packages/agent/src/files.rs"
+    },
+    {
+      "name": "create_file",
+      "executionMode": "exclusive",
+      "tessera": "implemented",
+      "manual_ui": null,
+      "notes": "packages/agent/src/files.rs"
+    },
+    {
+      "name": "delete_file",
+      "executionMode": "exclusive",
+      "tessera": "implemented",
+      "manual_ui": null,
+      "notes": "packages/agent/src/files.rs"
+    },
+    {
+      "name": "grep",
+      "executionMode": "shared",
+      "tessera": "implemented",
+      "manual_ui": null,
+      "notes": "Literal text search (no regex) in packages/agent/src/files.rs"
+    },
+    {
+      "name": "glob_search",
+      "executionMode": "shared",
+      "tessera": "implemented",
+      "manual_ui": null,
+      "notes": "packages/agent/src/files.rs"
+    },
+    {
+      "name": "evaluate_model",
+      "executionMode": "shared",
+      "tessera": "implemented",
+      "manual_ui": "Build button",
+      "notes": "apps/desktop/src/agent/executor.rs (headless OCCT evaluation of the project file)"
+    },
+    {
+      "name": "export_model",
+      "executionMode": "sequential",
+      "tessera": "implemented",
+      "manual_ui": "Export STEP button",
+      "notes": "STEP and binary STL export inside the project directory"
+    },
+    {
+      "name": "get_parameters",
+      "executionMode": "shared",
+      "tessera": "implemented",
+      "manual_ui": "Parameters panel",
+      "notes": "Evaluated parameter values and bindings from the project file"
+    },
+    {
+      "name": "apply_parameter_operation",
+      "executionMode": "sequential",
+      "tessera": "implemented",
+      "manual_ui": "Parameters panel edits",
+      "notes": "set/delete operations saved to the project file (sequential)"
+    },
+    {
+      "name": "screenshot",
+      "executionMode": "shared",
+      "tessera": "missing",
+      "manual_ui": null,
+      "notes": "Not offered: no Images capability"
+    },
+    {
+      "name": "send_files",
+      "executionMode": "sequential",
+      "tessera": "partial",
+      "manual_ui": null,
+      "notes": "Lists and records files in the Assistant panel; no image preview"
+    },
+    {
+      "name": "history",
+      "executionMode": "shared",
+      "tessera": "missing",
+      "manual_ui": "Undo/redo",
+      "notes": "Not offered: no Revisions capability"
+    },
+    {
+      "name": "update_todos",
+      "executionMode": "exclusive",
+      "tessera": "implemented",
+      "manual_ui": null,
+      "notes": "Validated todo list shown in the Assistant panel"
+    },
+    {
+      "name": "ask_questions",
+      "executionMode": "sequential",
+      "tessera": "partial",
+      "manual_ui": null,
+      "notes": "Validated questions shown in the Assistant panel; user answers in the next message"
+    },
+    {
+      "name": "install_packages",
+      "executionMode": "sequential",
+      "tessera": "missing",
+      "manual_ui": null,
+      "notes": "Registered (FS-only) but returns unsupported"
+    },
+    {
+      "name": "list_machines",
+      "executionMode": "shared",
+      "tessera": "missing",
+      "manual_ui": null,
+      "notes": "Not offered: no Machine capability"
+    },
+    {
+      "name": "get_machine",
+      "executionMode": "shared",
+      "tessera": "missing",
+      "manual_ui": null,
+      "notes": "Not offered: no Machine capability"
+    },
+    {
+      "name": "machine_action",
+      "executionMode": "exclusive",
+      "tessera": "missing",
+      "manual_ui": null,
+      "notes": "Not offered: no Machine capability"
+    },
+    {
+      "name": "stop_machine",
+      "executionMode": "shared",
+      "tessera": "missing",
+      "manual_ui": null,
+      "notes": "Not offered: no Machine capability"
+    },
+    {
+      "name": "get_print_profiles",
+      "executionMode": "shared",
+      "tessera": "missing",
+      "manual_ui": null,
+      "notes": "Not offered: no Machine capability"
+    },
+    {
+      "name": "request_job",
+      "executionMode": "sequential",
+      "tessera": "missing",
+      "manual_ui": null,
+      "notes": "Not offered: no Machine capability"
+    },
+    {
+      "name": "check_job",
+      "executionMode": "exclusive",
+      "tessera": "missing",
+      "manual_ui": null,
+      "notes": "Not offered: no Machine capability"
+    },
+    {
+      "name": "shell",
+      "executionMode": "sequential",
+      "tessera": "implemented",
+      "manual_ui": null,
+      "notes": "Opt-in via TESSERA_AGENT_SHELL=1; bare program+args, timeout, output cap, optional allowlist"
+    }
+  ],
+  "tau_registry_only": [
+    {
+      "name": "capture_machine_still",
+      "executionMode": "shared",
+      "notes": "Machine tool in machine-tool-registry.ts, not listed in toolName constants."
+    }
+  ],
+  "tessera_only": [
+    {
+      "name": "get_native_sdk",
+      "executionMode": "shared",
+      "notes": "apps/desktop/src/agent/executor.rs; registered as a Tessera-specific tool returning agent_sdk.txt.",
+      "tessera": "implemented"
+    }
+  ]
+}

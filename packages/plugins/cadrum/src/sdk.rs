@@ -1,6 +1,6 @@
 //! Native Rust modeling SDK. The caller owns the exact cadrum solid.
 pub use cadrum::{DVec3,Edge,Face,Solid};
-use tessera_geometry::PreviewMesh;
+use tessera_geometry::{FaceMaterial, PreviewMesh, TessellationQuality};
 pub fn box_solid(length:f64,width:f64,height:f64)->Result<Solid,String>{
     dimensions(&[length,width,height])?;
     Ok(Solid::cube(DVec3::ZERO,DVec3::new(length,width,height)))
@@ -13,30 +13,64 @@ fn dimensions(values:&[f64])->Result<(),String>{
     if values.iter().any(|v|!v.is_finite()||*v<=0.0||*v>1_000_000.0){return Err("Invalid model dimension".into());}
     Ok(())
 }
-pub fn preview(shape:&Solid)->Result<PreviewMesh,String>{
-    preview_many(std::slice::from_ref(shape))
+/// Translate the project's tessellation quality into cadrum's mesh options.
+pub fn tessellation(quality: TessellationQuality) -> cadrum::Tessellation {
+    cadrum::Tessellation {
+        deflection_linear: quality.deflection_linear,
+        deflection_angular: quality.deflection_angular,
+        relative_linear: quality.relative_linear,
+    }
 }
-pub fn preview_many(shapes:&[Solid])->Result<PreviewMesh,String>{
+pub fn preview(shape:&Solid)->Result<PreviewMesh,String>{
+    preview_many(std::slice::from_ref(shape), TessellationQuality::default())
+}
+/// Tessellate each solid exactly once, merge the display streams and carry the colormap as the
+/// per-face material table (cadrum colours are sRGB; the preview stores linear RGB).
+pub fn preview_many(shapes:&[Solid], quality: TessellationQuality)->Result<PreviewMesh,String>{
+        quality.validate()?;
         if shapes.is_empty(){return Err("No solids to preview".into());}
-        let tess = Solid::mesh(shapes.iter(), Default::default()).map_err(|e| e.to_string())?;
-        let indices = tess.indices.into_iter()
-            .map(|i| u32::try_from(i).map_err(|_| "Mesh index exceeds u32".to_owned()))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut solid_wires=Vec::with_capacity(shapes.len());
+        let options = tessellation(quality);
+        let mut vertices: Vec<[f32;3]> = Vec::new();
+        let mut normals: Vec<[f32;3]> = Vec::new();
+        let mut indices: Vec<u32> = Vec::new();
+        let mut face_ids: Vec<u64> = Vec::new();
+        let mut edges: Vec<Option<[f32;3]>> = Vec::new();
+        let mut solid_wires = Vec::with_capacity(shapes.len());
+        let mut face_materials = std::collections::BTreeMap::new();
         for shape in shapes {
-            let wire=Solid::mesh([shape],Default::default()).map_err(|e|e.to_string())?;
-            solid_wires.push(tessera_geometry::SolidWire{
-                face_ids:shape.iter_face().map(|f|f.id()).collect(),
-                points:wire.edges.into_iter().map(|p|if p.is_nan(){None}else{Some([p.x as f32,p.y as f32,p.z as f32])}).collect(),
+            let mesh = Solid::mesh([shape], options).map_err(|e| e.to_string())?;
+            let base = u32::try_from(vertices.len()).map_err(|_| "Mesh vertex count exceeds u32".to_owned())?;
+            vertices.extend(mesh.vertices.iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]));
+            normals.extend(mesh.normals.iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]));
+            indices.reserve(mesh.indices.len());
+            for index in mesh.indices {
+                let local = u32::try_from(index).map_err(|_| "Mesh index exceeds u32".to_owned())?;
+                indices.push(base.checked_add(local).ok_or_else(|| "Mesh index exceeds u32".to_owned())?);
+            }
+            face_ids.extend(mesh.face_ids.iter().copied());
+            for (&face, color) in &mesh.colormap {
+                face_materials.insert(face, FaceMaterial { base_color: color.to_linear(), ..FaceMaterial::DEFAULT });
+            }
+            let wire: Vec<Option<[f32;3]>> = mesh.edges.iter()
+                .map(|p| if p.is_nan() { None } else { Some([p.x as f32, p.y as f32, p.z as f32]) })
+                .collect();
+            if !wire.is_empty() {
+                if !edges.is_empty() { edges.push(None); }
+                edges.extend(wire.iter().copied());
+            }
+            solid_wires.push(tessera_geometry::SolidWire {
+                face_ids: shape.iter_face().map(|f| f.id()).collect(),
+                points: wire,
             });
         }
         let artifact = PreviewMesh {
             solid_wires,
-            vertices: tess.vertices.into_iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect(),
-            normals: tess.normals.into_iter().map(|p| [p.x as f32, p.y as f32, p.z as f32]).collect(),
+            vertices,
+            normals,
             indices,
-            face_ids: tess.face_ids,
-            edges: tess.edges.into_iter().map(|p| if p.is_nan() { None } else { Some([p.x as f32, p.y as f32, p.z as f32]) }).collect(),
+            face_ids,
+            face_materials,
+            edges,
             volume_mm3: shapes.iter().map(Solid::volume).sum(),
             solid_id: shapes[0].id(),
         };
@@ -139,6 +173,15 @@ pub fn shell(solid:&Solid,thickness:f64,ids:&[u64])->Result<Solid,String>{
 pub fn translate(solid:Solid,offset:DVec3)->Result<Solid,String>{
     if !offset.is_finite(){return Err("Invalid translation".into());}
     Ok(solid.translate(offset))
+}
+pub fn torus(major_radius:f64,minor_radius:f64)->Result<Solid,String>{
+    Ok(Solid::torus(major_radius,minor_radius,DVec3::Z))
+}
+pub fn rotate(solid:Solid,origin:DVec3,axis:DVec3,angle_radians:f64)->Result<Solid,String>{
+    Ok(solid.rotate(origin,axis,angle_radians))
+}
+pub fn scale(solid:&Solid,center:DVec3,factor:f64)->Result<Solid,String>{
+    Ok(solid.scale(center,factor))
 }
 pub fn mirror(solid:&Solid,origin:DVec3,normal:DVec3)->Result<Solid,String>{
     if !origin.is_finite()||!normal.is_finite()||normal.length()<=1e-9{return Err("Invalid mirror plane".into());}

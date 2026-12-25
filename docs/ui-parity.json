@@ -1,0 +1,191 @@
+{
+  "schema": 1,
+  "tauCommit": "6b9cfc2f2b6532649c9c4aa35649d047288e6999",
+  "note": "Tau UI inventory from apps/ui/app/routes, packages/workbench-panes/src/registry/pane-registry.ts, packages/ui/src/components and apps/ui/src/styles/tokens.css. Tessera is an egui app, so 'tessera' names the current Rust location or null.",
+  "windows": [
+    {
+      "route": "_index",
+      "name": "Home / project hub",
+      "tessera": "apps/desktop/src/main.rs (home window)",
+      "status": "partial"
+    },
+    {
+      "route": "projects_",
+      "name": "Project list",
+      "tessera": null,
+      "status": "missing"
+    },
+    {
+      "route": "projects_.new",
+      "name": "New project",
+      "tessera": null,
+      "status": "missing"
+    },
+    {
+      "route": "w.$workspace.$project",
+      "name": "Workspace workbench (viewport, code, chat, panes)",
+      "tessera": "apps/desktop/src/main.rs + workbench.rs",
+      "status": "partial"
+    },
+    {
+      "route": "w.$workspace.$project_.preview",
+      "name": "Share/preview page",
+      "tessera": null,
+      "status": "missing"
+    },
+    {
+      "route": "files",
+      "name": "Files",
+      "tessera": "apps/desktop/src/files.rs",
+      "status": "partial"
+    },
+    {
+      "route": "parts",
+      "name": "Parts library",
+      "tessera": null,
+      "status": "missing"
+    },
+    {
+      "route": "plugins",
+      "name": "Plugins",
+      "tessera": null,
+      "status": "missing"
+    },
+    {
+      "route": "machines._index / machines.$hostId.$machineId",
+      "name": "Machines",
+      "tessera": null,
+      "status": "missing"
+    },
+    {
+      "route": "settings_ / settings_.$",
+      "name": "Settings",
+      "tessera": "apps/desktop/src/main.rs (Settings window: Appearance, Display, AI Provider, About)",
+      "status": "partial"
+    },
+    {
+      "route": "welcome",
+      "name": "Welcome / onboarding",
+      "tessera": null,
+      "status": "missing"
+    },
+    {
+      "route": "import.$ / convert",
+      "name": "Import and format conversion",
+      "tessera": null,
+      "status": "missing"
+    },
+    {
+      "route": "community / workflows / usage",
+      "name": "Community, workflows, usage",
+      "tessera": null,
+      "status": "out_of_scope"
+    },
+    {
+      "route": "auth.*",
+      "name": "Account auth",
+      "tessera": null,
+      "status": "out_of_scope"
+    }
+  ],
+  "panes": [
+    {
+      "id": "parameters",
+      "title": "Parameters",
+      "group": "design",
+      "shortcut": "Ctrl+X",
+      "tessera": "apps/desktop/src/parameter_editor.rs + collapsible pane in main.rs",
+      "status": "partial"
+    },
+    {
+      "id": "model",
+      "title": "Model tree",
+      "group": "design",
+      "shortcut": "Ctrl+A",
+      "tessera": "Native solids list in main.rs Project pane (no dedicated Model tree pane yet)",
+      "status": "partial"
+    },
+    {
+      "id": "motion",
+      "title": "Motion",
+      "group": "design",
+      "shortcut": "Ctrl+M",
+      "tessera": null,
+      "status": "missing"
+    },
+    {
+      "id": "export",
+      "title": "Export",
+      "group": "project",
+      "shortcut": "Ctrl+D",
+      "tessera": "collapsible Export pane (Ctrl+D) + Export STEP button in main.rs",
+      "status": "partial"
+    },
+    {
+      "id": "share",
+      "title": "Share",
+      "group": "project",
+      "shortcut": null,
+      "tessera": null,
+      "status": "missing"
+    },
+    {
+      "id": "files",
+      "title": "Files",
+      "group": "project",
+      "shortcut": "Ctrl+F",
+      "tessera": "apps/desktop/src/files.rs + collapsible Files pane (Ctrl+F) in main.rs",
+      "status": "partial"
+    }
+  ],
+  "tokens": {
+    "source": "packages/ui/src/styles/tokens.css",
+    "ported": [
+      "light neutral L ladder: base 1, surface 0.965, subtle 0.9, element 0.85, medium 0.55, emphasized 0.47, high 0.25, intense 0.16, deepest 0.16, primary 0.53, highlighter 0.9",
+      "dark neutral L ladder: base 0.19, surface 0.245, subtle 0.315, element 0.35, medium 0.55, emphasized 0.67, high 0.82, intense 0.95, deepest 0.95, primary 0.53, highlighter 0.8",
+      "OKLCH -> linear sRGB -> sRGB conversion (oklch/neutral helpers)",
+      "accent (light oklch(0.935 0 none) / dark oklch(0.295 0 none)), primary-action (0.4/0.33 with 0.008 chroma, hue 180), primary-action-foreground 0.985",
+      "control-edge (light 0.58 / dark 0.6), ring (l-medium 0.08 180), selected-indicator (l-emphasized 0 none)",
+      "semantic colours: destructive (0.25 0.25 15), success (0.18 150), warning (0.18 70), feature (0.22 280), information (0.22 250), highlighted (0.25 330), stable (0.18 185), alert (0.18 90), verified (0.25 210)",
+      "radius ladder 2xs 5, xs 7, sm 9, md 11, lg 13, xl 17, 2xl 21, 3xl 29, 4xl 41",
+      "typography --text-row/--text-pane 14, --text-badge 11/16, heading 18, monospace 13",
+      "density --control-size 36 (egui interact_size.y), --chrome-size 44, --opacity-dimmed 0.25",
+      "egui Visuals mapping (panel/window/selection/widgets inactive/hovered/active/open, corner radii, strokes) and text styles in theme.rs; 5 tests keep values in sync"
+    ],
+    "missing": [
+      "shadow scale and remaining per-component tokens",
+      "component-level token usage parity (plain egui widgets do not consume every semantic token yet)"
+    ]
+  },
+  "components": {
+    "source": "packages/ui/src/components",
+    "note": "Tau uses a shadcn/Radix-style React component library (~100 components: button, dialog, drawer, combobox, command, context-menu, tabs, tree, toast, ...). Tessera uses plain egui widgets styled with the ported tokens; no component library port.",
+    "status": "missing"
+  },
+  "icons": {
+    "source": "lucide-react icons in packages/workbench-panes/src/registry/pane-registry.ts and apps/ui chrome",
+    "pane_icons": [
+      "SlidersHorizontal",
+      "Box",
+      "Rotate3d",
+      "Download",
+      "Share2",
+      "FolderOpen"
+    ],
+    "chrome_icons": [
+      "Home",
+      "Play",
+      "Save",
+      "Undo2",
+      "Redo2",
+      "Settings",
+      "FileCode",
+      "Sparkles",
+      "Eye",
+      "Grid"
+    ],
+    "status": "partial",
+    "tessera": "apps/desktop/src/icons.rs (vector line/circle icons drawn with egui::Painter, labeled_button)",
+    "notes": "Pane and common chrome icons are hand-ported as vector geometry; remaining lucide icons used by unported Tau windows are not present."
+  }
+}

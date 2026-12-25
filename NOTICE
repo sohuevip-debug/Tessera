@@ -1,0 +1,36 @@
+Tessera
+Copyright (c) Tessera contributors
+
+This product includes software derived from Tau
+(https://github.com/taucad/tau), Copyright 2023-2026 Richard Fontein,
+licensed under the Apache License, Version 2.0 (the "License"); you may not
+use those portions except in compliance with the License. A copy of the
+License is available at http://www.apache.org/licenses/LICENSE-2.0 and in
+Tau's repository (`license` file). The upstream baseline is Tau commit
+6b9cfc2f2b6532649c9c4aa35649d047288e6999.
+
+Derived portions in this repository (re-implemented in Rust / WGSL; see
+docs/RENDER_PARITY.md and docs/license-audit.md):
+
+- packages/viewer/src/profile.rs, environment.rs, tonemap.rs, gpu.rs and
+  cad.wgsl port the viewer render profile constants and algorithms from:
+  libs/types/src/constants/viewer-render-profile.constants.ts,
+  packages/viewer/src/graphics/three/stage-options.ts,
+  packages/viewer/src/graphics/three/post-processing-settings.ts,
+  packages/viewer/src/graphics/three/utils/lights.utils.ts,
+  packages/viewer/src/graphics/three/ground/backdrop.ts,
+  packages/viewer/src/graphics/three/react/lights.tsx.
+- docs/render-baseline.json reproduces those profile values as data.
+- docs/agent-tool-mapping.json reproduces Tau's tool names and execution
+  modes.
+
+The neutral tone mapping formula follows the Khronos PBR Neutral tone mapper
+as implemented by Three.js (MIT License, Copyright 2010-2025 Three.js
+Authors).
+
+Geometry kernel: cadrum (https://github.com/sohuevip-debug/cadrum),
+MIT License, Copyright (c) 2026 cadrum Contributors.
+
+Open CASCADE Technology is used through cadrum under LGPL-2.1 with the
+Open CASCADE exception; see the OCCT distribution for the license and
+exception texts.

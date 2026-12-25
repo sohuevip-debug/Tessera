@@ -1,6 +1,28 @@
 //! Versioned native workbench preferences. Not a Tau layout.json interchange format.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+
+/// Pane metadata shown in tab strips and pane headers (title, icon and the Tau pane shortcut the
+/// pane hosts; `None` when Tau has no shortcut or the Tessera pane has no Tau counterpart).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaneInfo {
+    pub id: usize,
+    pub title: &'static str,
+    pub icon: &'static str,
+    pub shortcut: Option<&'static str>,
+}
+
+/// Pane order matches the layout's tab order (`0` Project / `1` Source / `2` Agent).
+pub const PANES: [PaneInfo; 3] = [
+    PaneInfo { id: 0, title: "Project", icon: "FolderOpen", shortcut: Some("Ctrl+F") },
+    PaneInfo { id: 1, title: "Source", icon: "FileCode", shortcut: None },
+    PaneInfo { id: 2, title: "Agent", icon: "Sparkles", shortcut: None },
+];
+
+pub fn pane(id: usize) -> Option<PaneInfo> {
+    PANES.get(id).copied()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
@@ -29,11 +51,35 @@ pub struct Layout {
     pub active_right: usize,
     #[serde(default = "default_order")]
     pub tab_order: [usize;3],
+    /// Display preferences (Tau `viewerViewFieldDefaults` and viewer post-processing settings).
+    #[serde(default = "default_true")]
+    pub show_grid: bool,
+    #[serde(default = "default_true")]
+    pub show_edges: bool,
+    #[serde(default = "default_true")]
+    pub show_parameters: bool,
+    #[serde(default = "default_true")]
+    pub show_files: bool,
+    #[serde(default = "default_true")]
+    pub show_export: bool,
+    #[serde(default = "default_true")]
+    pub ao_enabled: bool,
+    #[serde(default = "default_true")]
+    pub fxaa: bool,
+    #[serde(default)]
+    pub high_contrast: bool,
+    /// GTAO display mode code: 0 combined, 1 AO only, 2 no AO.
+    #[serde(default)]
+    pub ao_display: u8,
+    /// Vertical field of view in degrees; 0 is orthographic (Tau `fieldOfView`).
+    #[serde(default = "default_field_of_view")]
+    pub field_of_view: f32,
 }
 fn default_order()->[usize;3]{[0,1,2]}
 fn default_true()->bool{true}
+fn default_field_of_view()->f32{60.0}
 impl Default for Layout {
-    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0, source_right:false, project_right:false, agent_left:false, show_source:true, recent_projects:Vec::new(), tabbed_panes:false, active_left:0, active_right:2, tab_order:default_order() } }
+    fn default() -> Self { Self { version: 1, dark: true, show_project: true, show_agent: true, source_width: 420.0, project_width: 210.0, agent_width: 280.0, source_right:false, project_right:false, agent_left:false, show_source:true, recent_projects:Vec::new(), tabbed_panes:false, active_left:0, active_right:2, tab_order:default_order(), show_grid:true, show_edges:true, show_parameters:true, show_files:true, show_export:true, ao_enabled:true, fxaa:true, high_contrast:false, ao_display:0, field_of_view:default_field_of_view() } }
 }
 pub fn path() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Tessera").join("workbench").join("layout.json")
@@ -85,6 +131,8 @@ impl Layout {
             *width = width.clamp(120.0,1200.0);
         }
         let mut order=v.tab_order;order.sort();if order!=default_order(){return Err("Invalid tab order".into());}
+        if !v.field_of_view.is_finite() || !(0.0..=179.0).contains(&v.field_of_view) { return Err("Invalid field of view".into()); }
+        if v.ao_display > 2 { v.ao_display = 0; }
         v.recent_projects.truncate(12);
         Ok(v)
     }
@@ -146,4 +194,19 @@ mod tests {
     }
     #[test] fn rejects_newer_version() { let mut v=Layout::default(); v.version=2; assert!(Layout::decode(&serde_json::to_vec(&v).unwrap()).is_err()); }
     #[test] fn rejects_oversized() { assert!(Layout::decode(&vec![0;65537]).is_err()); }
+    #[test] fn display_preferences_roundtrip_and_validate(){
+        let mut v=Layout::default();v.show_grid=false;v.fxaa=false;v.ao_display=1;v.field_of_view=35.0;v.high_contrast=true;
+        let decoded=Layout::decode(&serde_json::to_vec(&v).unwrap()).unwrap();
+        assert!(!decoded.show_grid&&!decoded.fxaa&&decoded.ao_display==1&&decoded.field_of_view==35.0&&decoded.high_contrast);
+        v.field_of_view=180.0;assert!(Layout::decode(&serde_json::to_vec(&v).unwrap()).is_err());
+        let bytes=br#"{"version":1,"dark":true,"show_project":true,"show_agent":true,"source_width":420.0,"project_width":210.0,"agent_width":280.0}"#;
+        let legacy=Layout::decode(bytes).unwrap();
+        assert!(legacy.show_grid&&legacy.show_edges&&legacy.fxaa&&legacy.ao_enabled&&legacy.field_of_view==60.0&&legacy.ao_display==0);
+    }
+    #[test] fn pane_registry_lists_titles_icons_and_shortcuts(){
+        assert_eq!(PANES.len(),3);
+        for (index,pane) in PANES.iter().enumerate(){assert_eq!(pane.id,index);assert!(!pane.title.is_empty());assert!(crate::icons::PANE_ICONS.contains(&pane.icon)||crate::icons::CHROME_ICONS.contains(&pane.icon));}
+        assert_eq!(pane(0).unwrap().shortcut,Some("Ctrl+F"));
+        assert!(pane(3).is_none());
+    }
 }

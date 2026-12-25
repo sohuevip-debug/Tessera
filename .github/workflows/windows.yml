@@ -42,6 +42,22 @@ jobs:
         run: cargo test --workspace
       - name: Build Windows Release
         run: cargo build --release -p tessera-desktop -p tessera-cli
+      - name: Smoke test release binaries
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "tessera-smoke"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          if (-not (Test-Path "target\release\tessera-desktop.exe")) { throw 'desktop exe missing' }
+          & target\release\tessera-cli.exe --list-kernels
+          if ($LASTEXITCODE -ne 0) { throw 'list-kernels failed' }
+          & target\release\tessera-cli.exe --output "$out\part.step" --stl "$out\part.stl"
+          if ($LASTEXITCODE -ne 0) { throw 'STEP/STL export failed' }
+          if (-not (Test-Path "$out\part.step")) { throw 'STEP file missing' }
+          if (-not (Test-Path "$out\part.stl")) { throw 'STL file missing' }
+          $spec = '{"version":1,"name":"smoke","cases":[{"name":"box","shape":{"kind":"box","length":10,"width":10,"height":10},"expect":{"volume":1000,"faces":6}}]}'
+          Set-Content -Path "$out\smoke.json" -Value $spec -Encoding utf8
+          & target\release\tessera-cli.exe --geospec "$out\smoke.json"
+          if ($LASTEXITCODE -ne 0) { throw 'geospec smoke failed' }
       - name: Upload binaries
         if: success()
         uses: actions/upload-artifact@v4

@@ -103,7 +103,7 @@ impl Workspace {
                 let mut job=highlight(text.as_str(),dark);job.wrap.max_width=width;ui.fonts_mut(|f|f.layout_job(job))
             };
             egui::ScrollArea::both().show(ui,|ui|{let mut output=egui::TextEdit::multiline(&mut tab.source).code_editor().desired_width(f32::INFINITY).layouter(&mut layouter).show(ui);
-                if let Some(range)=output.cursor_range{self.cursor=range.primary.index;}
+                if let Some(range)=output.cursor_range{self.cursor=range.primary.index.into();}
                 if output.response.has_focus(){
                     ui.input_mut(|input|{
                         completion_requested|=input.consume_key(egui::Modifiers::CTRL,egui::Key::Space);

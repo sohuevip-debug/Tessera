@@ -1,9 +1,22 @@
-//! Explicitly trusted Cargo project build. Not a security sandbox.
-use std::{path::PathBuf, sync::mpsc::{self,Receiver},process::{Command,Stdio},time::{Instant,Duration}};
+//! Desktop wrapper around `tessera_runtime::build_pipeline`: Cargo model builds with a binary +
+//! artifact cache, cancellation, structured diagnostics and a restricted mode for untrusted source.
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
+use tessera_runtime::build_pipeline::{
+    BuildArtifact, BuildError, BuildEvent, BuildRequest, CancelToken, ModelBuildPipeline, TrustLevel,
+};
+
 #[derive(Clone)]
 pub struct Location {pub path:PathBuf,pub line:usize,pub column:usize,pub level:String,pub message:String,pub code:String}
+
+enum WorkerMessage {
+    Event(BuildEvent),
+    Finished(Result<BuildArtifact, BuildError>),
+}
+
 #[derive(Default)]
-pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<Result<PathBuf,String>>>, logs:Vec<String>, log_rx:Option<Receiver<String>>, locations:Vec<Location>, jump:Option<Location>,failed:bool,diagnostic_filter:usize}
+pub struct Build{manifest:String,package:String,trusted:bool,receiver:Option<Receiver<WorkerMessage>>,cancel:Option<CancelToken>,logs:Vec<String>,locations:Vec<Location>,jump:Option<Location>,failed:bool,diagnostic_filter:usize,status:String}
 impl Build{
     pub fn failed(&self)->bool{self.failed}
     pub fn diagnostic_context(&self)->String{
@@ -24,39 +37,79 @@ impl Build{
         }
         lines.reverse();context.push_str(&lines.join("\n"));context
     }
-    pub fn start(&mut self,dirty:bool)->Result<(),String>{
-        if self.running()||dirty||!self.trusted{return Err("Build requires saved source, explicit trust and an idle worker".into());}
-        let manifest=PathBuf::from(&self.manifest);let package=self.package.clone();
-        let(tx,rx)=mpsc::channel();self.receiver=Some(rx);
-        let(log_tx,log_rx)=mpsc::channel();self.log_rx=Some(log_rx);self.failed=false;self.logs.clear();self.locations.clear();self.jump=None;self.trusted=false;
-        std::thread::spawn(move||{let _=tx.send(run(manifest,package,log_tx));});Ok(())
+    /// Start a build. `TrustLevel::Trusted` inherits the environment and runs in the project
+    /// directory; `TrustLevel::Untrusted` uses the restricted subprocess policy.
+    pub fn start(&mut self,dirty:bool,trust:TrustLevel,parameters:BTreeMap<String,f64>)->Result<(),String>{
+        if self.running()||dirty{return Err("Build requires saved source and an idle worker".into());}
+        if self.manifest.trim().is_empty()||self.package.trim().is_empty(){return Err("Cargo manifest path and binary name are required".into());}
+        let request=build_request(&self.manifest,&self.package,trust,parameters);
+        let(tx,rx)=mpsc::channel();let cancel=CancelToken::new();
+        self.receiver=Some(rx);self.cancel=Some(cancel.clone());self.failed=false;self.logs.clear();self.locations.clear();self.jump=None;
+        self.status=if trust==TrustLevel::Untrusted{"Building native model (sandboxed)…".into()}else{"Building native model…".into()};
+        std::thread::spawn(move||{
+            let mut pipeline=ModelBuildPipeline::new(std::env::temp_dir().join("tessera-build-cache"));
+            let mut on_event=|event:BuildEvent|{let _=tx.send(WorkerMessage::Event(event));};
+            let result=pipeline.build(&request,&cancel,&mut on_event);
+            let _=tx.send(WorkerMessage::Finished(result));
+        });
+        Ok(())
     }
+    pub fn cancel(&self){if let Some(token)=&self.cancel{token.cancel();}}
     pub fn running(&self)->bool{self.receiver.is_some()}
     pub fn poll(&mut self)->Option<Result<PathBuf,String>>{
-        let finished=match self.receiver.as_ref()?.try_recv(){Ok(r)=>Some(r),Err(mpsc::TryRecvError::Empty)=>None,Err(mpsc::TryRecvError::Disconnected)=>Some(Err("Native build worker stopped".into()))};
-        if let Some(rx)=&self.log_rx {
-            for line in rx.try_iter().take(if finished.is_some(){usize::MAX}else{256}){
-                if let Some(raw)=line.strip_prefix("\u{1e}") {if let Ok(v)=serde_json::from_str::<serde_json::Value>(raw){if let (Some(path),Some(row),Some(col))=(v["path"].as_str(),v["line"].as_u64(),v["column"].as_u64()){if self.locations.len()<1000{self.locations.push(Location{path:PathBuf::from(path),line:row as usize,column:col as usize,level:v["level"].as_str().unwrap_or("note").to_owned(),message:v["message"].as_str().unwrap_or("").to_owned(),code:v["code"].as_str().unwrap_or("").to_owned()});}}}}else{self.logs.push(line);}
+        let rx=self.receiver.take()?;
+        loop{
+            match rx.try_recv(){
+                Ok(WorkerMessage::Event(BuildEvent::Log(line)))=>{self.logs.push(line);if self.logs.len()>1000{self.logs.drain(..self.logs.len()-1000);}}
+                Ok(WorkerMessage::Event(BuildEvent::Diagnostic(diagnostic)))=>{
+                    if self.locations.len()<1000{
+                        self.locations.push(Location{path:diagnostic.file.map(PathBuf::from).unwrap_or_default(),line:diagnostic.line.unwrap_or(1),column:diagnostic.column.unwrap_or(1),level:diagnostic.level,message:diagnostic.message,code:diagnostic.code});
+                    }
+                }
+                Ok(WorkerMessage::Finished(result))=>{
+                    self.cancel=None;
+                    let outcome=match result{
+                        Ok(artifact)=>{
+                            self.status=format!("Native model {} in {:.2}s",if artifact.from_cache{"cache hit"}else if artifact.compiled{"compiled"}else{"rebuilt"},artifact.elapsed.as_secs_f32());
+                            write_artifact(&artifact.bytes)
+                        }
+                        Err(error)=>{self.status=error.to_string();Err(error.to_string())}
+                    };
+                    self.failed=outcome.is_err();
+                    if let Err(error)=&outcome{self.logs.push(error.clone());}
+                    return Some(outcome);
+                }
+                Err(mpsc::TryRecvError::Empty)=>{self.receiver=Some(rx);return None;}
+                Err(mpsc::TryRecvError::Disconnected)=>{self.cancel=None;self.failed=true;return Some(Err("Native build worker stopped".into()));}
             }
-            if self.logs.len()>1000 {self.logs.drain(..self.logs.len()-1000);}
         }
-        let result=finished?;
-        self.failed=result.is_err();if let Err(error)=&result{self.logs.push(error.clone());}self.receiver=None;self.trusted=false;self.log_rx=None;Some(result)
     }
-    pub fn take_jump(&mut self)->Option<Location>{let mut loc=self.jump.take()?;if loc.path.is_relative(){loc.path=PathBuf::from(&self.manifest).canonicalize().ok()?.parent()?.join(loc.path);}Some(loc)}
-    pub fn show(&mut self,ui:&mut egui::Ui,dirty:bool){
-        ui.label("Trusted local Cargo model");
+    pub fn take_jump(&mut self)->Option<Location>{
+        let mut loc=self.jump.take()?;
+        if loc.path.as_os_str().is_empty(){return None;}
+        if loc.path.is_relative(){loc.path=PathBuf::from(&self.manifest).canonicalize().ok()?.parent()?.join(loc.path);}
+        Some(loc)
+    }
+    pub fn show(&mut self,ui:&mut egui::Ui,dirty:bool,parameters:&BTreeMap<String,f64>){
+        ui.label("Native Rust model (Cargo)");
         ui.add_enabled_ui(!self.running(),|ui|{
             if ui.text_edit_singleline(&mut self.manifest).changed(){self.trusted=false;}
             if ui.text_edit_singleline(&mut self.package).changed(){self.trusted=false;}
             ui.label("Cargo.toml path and binary name");
-            ui.checkbox(&mut self.trusted,"I trust this source and its dependencies (not sandboxed)");
+            ui.checkbox(&mut self.trusted,"I trust this source and its dependencies");
         });
-        if ui.add_enabled(self.trusted&&!self.running()&&!dirty,egui::Button::new("Build and run Rust model")).clicked(){
-            let _=self.start(dirty);
-        }
         if dirty{ui.label("Save all Rust source edits before building.");}
-        if self.running(){ui.spinner();ui.label("Building native model…");}
+        ui.horizontal(|ui|{
+            if ui.add_enabled(self.trusted&&!self.running()&&!dirty,egui::Button::new("Build trusted")).on_hover_text("Inherited environment, project working directory, no resource limits").clicked(){
+                let _=self.start(dirty,TrustLevel::Trusted,parameters.clone());
+            }
+            if ui.add_enabled(!self.running()&&!dirty,egui::Button::new("Build sandboxed")).on_hover_text("Restricted subprocess: no child processes, 512 MiB memory limit, 20 s CPU limit, scrubbed environment, scratch directory").clicked(){
+                let _=self.start(dirty,TrustLevel::Untrusted,parameters.clone());
+            }
+            if self.running()&&ui.button("Cancel build").clicked(){self.cancel();}
+        });
+        if self.running(){ui.spinner();ui.label(&self.status);}
+        else if !self.status.is_empty(){ui.label(egui::RichText::new(&self.status).weak().small());}
         ui.collapsing("Build diagnostics",|ui|{
             let errors=self.locations.iter().filter(|l|l.level=="error").count();let warnings=self.locations.iter().filter(|l|l.level=="warning").count();
             ui.label(format!("{errors} error locations · {warnings} warning locations"));
@@ -66,96 +119,68 @@ impl Build{
                     if (self.diagnostic_filter==1&&location.level!="error")||(self.diagnostic_filter==2&&location.level!="warning"){continue;}
                     let color=match location.level.as_str(){"error"=>egui::Color32::from_rgb(230,90,90),"warning"=>egui::Color32::from_rgb(220,170,65),_=>ui.visuals().text_color()};
                     ui.colored_label(color,format!("{} {}: {}",location.level,location.code,location.message));
-                    if ui.link(format!("{}:{}:{}",location.path.display(),location.line,location.column)).clicked(){self.jump=Some(location.clone());}
+                    if location.path.as_os_str().is_empty(){ui.label(format!("line {}",location.line));}
+                    else if ui.link(format!("{}:{}:{}",location.path.display(),location.line,location.column)).clicked(){self.jump=Some(location.clone());}
                 }
                 if self.diagnostic_filter==0{for line in &self.logs {ui.monospace(line);}}
             });
         });
     }
 }
-fn run(manifest:PathBuf,package:String,logs:mpsc::Sender<String>)->Result<PathBuf,String>{
-    let manifest=manifest.canonicalize().map_err(|e|e.to_string())?;
-    if manifest.file_name().and_then(|s|s.to_str())!=Some("Cargo.toml")||package.is_empty()||!package.chars().all(|c|c.is_ascii_alphanumeric()||c=='-'||c=='_'){return Err("Invalid Cargo manifest or binary name".into());}
-    let root=manifest.parent().ok_or("Missing manifest directory")?;
-    let stamp=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e|e.to_string())?.as_nanos();
-    let dir=std::env::temp_dir().join(format!("tessera-model-{}-{stamp}",std::process::id()));
-    std::fs::create_dir(&dir).map_err(|e|e.to_string())?;
-    let output=dir.join("native-model.brep");
-    let mut cmd=Command::new("cargo");
-    // Reuse Cargo target artifacts and dependency fingerprints; do not cache model outputs.
-    cmd.env("CARGO_INCREMENTAL","1");
-    cmd.current_dir(root).args(["run","--manifest-path"]).arg(&manifest).args(["--message-format=json","--bin",&package,"--"]).arg(&output);
-    let mut child=cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e|e.to_string())?;
-    let stdout=child.stdout.take().map(|stdout|{let tx=logs.clone();std::thread::spawn(move||read_logs(stdout,tx,true))});
-    let stderr=child.stderr.take().map(|stderr|{let tx=logs.clone();std::thread::spawn(move||read_logs(stderr,tx,false))});
-    let start=Instant::now();
-    let outcome=loop{
-        match child.try_wait(){
-            Ok(Some(status)) if status.success()=>break Ok(()),
-            Ok(Some(status))=>break Err(format!("Native model failed: {status}")),
-            Ok(None) if start.elapsed()<Duration::from_secs(1800)=>std::thread::sleep(Duration::from_millis(100)),
-            Ok(None)=>{let _=child.kill();let _=child.wait();return Err("Cargo timed out; descendant processes may remain".into());}
-            Err(e)=>{let _=child.kill();let _=child.wait();return Err(e.to_string());}
-        }
-    };
-    for reader in [stdout,stderr].into_iter().flatten(){let _=reader.join();}
-    outcome?;
-    let meta=std::fs::metadata(&output).map_err(|e|format!("Model did not produce B-Rep: {e}"))?;
-    if !meta.is_file()||meta.len()==0||meta.len()>512*1024*1024{return Err("Invalid native model output size".into());}
-    Ok(output)
+
+/// Builds the pipeline request, passing the project's evaluated parameters as `TESSERA_PARAM_<name>`.
+fn build_request(manifest:&str,package:&str,trust:TrustLevel,parameters:BTreeMap<String,f64>)->BuildRequest{
+    BuildRequest{manifest:PathBuf::from(manifest),package:package.to_owned(),parameters,trust}
 }
 
-fn read_logs(reader:impl std::io::Read,tx:mpsc::Sender<String>,json:bool){
-    use std::io::BufRead;
-    let mut reader=std::io::BufReader::new(reader);
-    let mut bytes=Vec::new();
-    loop{
-        bytes.clear();
-        let n=match reader.read_until(b'\n',&mut bytes){Ok(n)=>n,Err(_)=>break};
-        if n==0{break;}
-        if bytes.len()>65536{bytes.truncate(65536);}
-        let line=String::from_utf8_lossy(&bytes);
-        if json {
-            if let Ok(v)=serde_json::from_str::<serde_json::Value>(&line){
-                if v["reason"]=="compiler-message" {
-                    let message=&v["message"];
-                    if let Some(spans)=message["spans"].as_array(){
-                        for span in spans.iter().filter(|s|s["is_primary"]==true){
-                            if let Some(file)=span["file_name"].as_str(){
-                                let payload=serde_json::json!({"path":file,"line":span["line_start"],"column":span["column_start"],"level":message["level"],"message":message["message"],"code":message["code"]["code"]});
-                                if tx.send(format!("\u{1e}{payload}")).is_err(){return;}
-                            }
-                        }
-                    }
-                    let rendered=message["rendered"].as_str().or_else(||message["message"].as_str()).unwrap_or("Compiler diagnostic");
-                    for line in rendered.lines(){if tx.send(line.to_owned()).is_err(){return;}}
-                }
-                continue;
-            }
-        }
-        if tx.send(line.trim_end().to_owned()).is_err(){return;}
-    }
+/// Hand the exact B-Rep bytes to the existing file-based native load path.
+fn write_artifact(bytes:&[u8])->Result<PathBuf,String>{
+    let stamp=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d|d.as_nanos()).unwrap_or(0);
+    let path=std::env::temp_dir().join(format!("tessera-model-{}-{stamp}.brep",std::process::id()));
+    std::fs::write(&path,bytes).map_err(|e|format!("Writing native model output failed: {e}"))?;
+    Ok(path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tessera_runtime::build_pipeline::BuildDiagnostic;
+    #[test]
+    fn build_request_carries_project_parameters() {
+        let parameters=BTreeMap::from([("width".to_string(),25.0)]);
+        let request=build_request("Cargo.toml","demo",TrustLevel::Untrusted,parameters);
+        assert_eq!(request.parameters["width"],25.0);
+        assert_eq!(request.manifest,PathBuf::from("Cargo.toml"));
+        assert_eq!(request.package,"demo");
+        assert_eq!(request.trust,TrustLevel::Untrusted);
+    }
     #[test]
     fn failure_without_compiler_output_is_reported() {
         let mut build=Build::default();
         let (tx,rx)=mpsc::channel();
         build.receiver=Some(rx);
-        tx.send(Err("missing manifest".into())).unwrap();
+        tx.send(WorkerMessage::Finished(Err(BuildError::InvalidRequest("missing manifest".into())))).unwrap();
         assert!(build.poll().unwrap().is_err());
         assert!(build.failed());
         assert!(build.diagnostic_context().contains("missing manifest"));
+        assert!(!build.running());
     }
     #[test]
-    fn structured_diagnostic_preserves_severity_and_code(){
+    fn poll_maps_diagnostics_and_logs(){
+        let mut build=Build::default();
         let (tx,rx)=mpsc::channel();
-        let input=serde_json::json!({"reason":"compiler-message","message":{"level":"error","message":"bad type","code":{"code":"E0308"},"spans":[{"is_primary":true,"file_name":"src/main.rs","line_start":4,"column_start":2}]}}).to_string();
-        read_logs(input.as_bytes(),tx,true);
-        let raw=rx.recv().unwrap();let v:serde_json::Value=serde_json::from_str(raw.strip_prefix('\u{1e}').unwrap()).unwrap();assert_eq!(v["level"],"error");assert_eq!(v["code"],"E0308");
+        build.receiver=Some(rx);
+        tx.send(WorkerMessage::Event(BuildEvent::Diagnostic(BuildDiagnostic{level:"error".into(),code:"E0308".into(),message:"bad type".into(),file:Some("src/main.rs".into()),line:Some(4),column:Some(2),rendered:"rendered".into()}))).unwrap();
+        tx.send(WorkerMessage::Event(BuildEvent::Log("hello".into()))).unwrap();
+        tx.send(WorkerMessage::Finished(Err(BuildError::CompileFailed{diagnostics:vec![],log:String::new()}))).unwrap();
+        let result=build.poll().unwrap();
+        assert!(result.is_err());
+        assert!(build.failed());
+        assert_eq!(build.locations.len(),1);
+        assert_eq!(build.locations[0].code,"E0308");
+        assert_eq!(build.locations[0].path,PathBuf::from("src/main.rs"));
+        assert_eq!(build.logs.first().map(String::as_str),Some("hello"));
+        assert!(build.diagnostic_context().starts_with("error E0308"));
     }
     #[test]
     fn diagnostic_context_prioritizes_errors(){

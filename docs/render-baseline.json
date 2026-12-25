@@ -1,0 +1,376 @@
+{
+  "schema": 1,
+  "note": "Machine-readable copy of the Tau viewer render profile as ported into packages/viewer/src/profile.rs. Tests in profile.rs keep this file and the Rust constants in sync. When upstream changes the profile, bump tauCommit and every value together.",
+  "upstream": {
+    "tauCommit": "6b9cfc2f2b6532649c9c4aa35649d047288e6999",
+    "sources": [
+      "libs/types/src/constants/viewer-render-profile.constants.ts",
+      "packages/viewer/src/graphics/three/stage-options.ts",
+      "packages/viewer/src/graphics/three/post-processing-settings.ts",
+      "packages/viewer/src/graphics/three/utils/lights.utils.ts",
+      "packages/viewer/src/graphics/three/ground/backdrop.ts",
+      "packages/viewer/src/graphics/three/react/lights.tsx",
+      "packages/viewer/src/graphics/three/materials/brep-table-wgsl.ts"
+    ]
+  },
+  "profile": {
+    "toneMapping": "neutral",
+    "exposure": 1.0,
+    "material": {
+      "default": {
+        "colorLinear": [
+          0.7,
+          0.7,
+          0.7
+        ],
+        "roughness": 0.5,
+        "metalness": 0.0
+      },
+      "note": "Tau face-table defaults: tau_brep_color returns linear grey 0.7, tau_brep_surface returns (roughness 0.5, metallic 0.0). Per-face colours arrive through the kernel colormap (sRGB -> linear) in PreviewMesh.face_materials."
+    },
+    "lighting": {
+      "ambientIntensity": 0.1,
+      "environmentIntensity": 1.0,
+      "headlamp": {
+        "intensity": 1.5,
+        "rightOffset": 2.0,
+        "upOffset": 2.0,
+        "targetRightSkew": 0.0,
+        "targetUpSkew": 0.0,
+        "targetDistance": 2.0
+      },
+      "environmentResolution": {
+        "default": 512,
+        "coarsePointer": 256,
+        "software": 64
+      },
+      "softbox": {
+        "surround": {
+          "zenith": 0.25,
+          "horizon": 0.45,
+          "nadir": 0.12
+        },
+        "cards": [
+          {
+            "direction": [
+              0.47,
+              0.574,
+              0.671
+            ],
+            "size": [
+              20.0,
+              24.0
+            ],
+            "radiance": 40.0,
+            "roundness": 0.2,
+            "featherDegrees": 1.5,
+            "rollDegrees": 0.0
+          },
+          {
+            "direction": [
+              -0.824,
+              0.309,
+              0.476
+            ],
+            "size": [
+              4.0,
+              40.0
+            ],
+            "radiance": 24.0,
+            "roundness": 1.0,
+            "featherDegrees": 1.0,
+            "rollDegrees": 0.0
+          },
+          {
+            "direction": [
+              0.925,
+              0.342,
+              -0.163
+            ],
+            "size": [
+              20.0,
+              30.0
+            ],
+            "radiance": 6.0,
+            "roundness": 0.2,
+            "featherDegrees": 2.0,
+            "rollDegrees": 0.0
+          },
+          {
+            "direction": [
+              0.0,
+              0.966,
+              0.259
+            ],
+            "size": [
+              40.0,
+              30.0
+            ],
+            "radiance": 2.5,
+            "roundness": 0.2,
+            "featherDegrees": 4.0,
+            "rollDegrees": 0.0
+          },
+          {
+            "direction": [
+              -0.47,
+              0.342,
+              -0.814
+            ],
+            "size": [
+              3.0,
+              36.0
+            ],
+            "radiance": 10.0,
+            "roundness": 1.0,
+            "featherDegrees": 1.0,
+            "rollDegrees": 0.0
+          },
+          {
+            "direction": [
+              0.47,
+              0.342,
+              -0.814
+            ],
+            "size": [
+              3.0,
+              36.0
+            ],
+            "radiance": 10.0,
+            "roundness": 1.0,
+            "featherDegrees": 1.0,
+            "rollDegrees": 0.0
+          },
+          {
+            "direction": [
+              0.0,
+              -1.0,
+              0.0
+            ],
+            "size": [
+              38.0,
+              56.0
+            ],
+            "radiance": 2.85,
+            "roundness": 0.3,
+            "featherDegrees": 6.0,
+            "rollDegrees": 0.0
+          }
+        ]
+      },
+      "key": {
+        "azimuthDegrees": 165.0,
+        "elevationDegrees": 50.0,
+        "coneDegrees": 10.0,
+        "intensity": 5.8,
+        "environment": 0.55,
+        "samples": 12,
+        "tileFull": 1024,
+        "tileCoarse": 512,
+        "tapsFull": 4,
+        "tapsCoarse": 2,
+        "bias": 0.5,
+        "soft": 1.0,
+        "wallOffset": 1.0,
+        "filter": 1.0
+      }
+    },
+    "backdrop": {
+      "ditherAmplitude": 1.0,
+      "light": [
+        {
+          "color": "#fcfcfd",
+          "position": 0.0
+        },
+        {
+          "color": "#eef0f2",
+          "position": 1.0
+        }
+      ],
+      "dark": [
+        {
+          "color": "#19191c",
+          "position": 0.0
+        },
+        {
+          "color": "#1d1e21",
+          "position": 0.3
+        },
+        {
+          "color": "#2b2c31",
+          "position": 0.78
+        },
+        {
+          "color": "#2f3035",
+          "position": 1.0
+        }
+      ]
+    },
+    "colorSchemes": {
+      "light": {
+        "lightIntensityScale": 1.0,
+        "ambientBoost": 1.0,
+        "edgeColor": "#000000"
+      },
+      "dark": {
+        "lightIntensityScale": 1.0,
+        "ambientBoost": 1.15,
+        "edgeColor": "#868686"
+      }
+    },
+    "edges": {
+      "lineWidthCssPixels": 1.0
+    },
+    "stage": {
+      "fitMargin": 0.1,
+      "rotation": {
+        "side": -0.7853981633974483,
+        "vertical": 0.5235987755982988
+      }
+    },
+    "ambientOcclusion": {
+      "intensity": 0.75,
+      "distanceFalloff": 0.5,
+      "radius": {
+        "modelFraction": 0.04,
+        "viewportFraction": 0.01,
+        "minimumDevicePixels": 4.0,
+        "maximumViewportFraction": 0.04
+      },
+      "falloffEndRatio": 22.0,
+      "falloffRange": 0.8,
+      "denoiseDepthTolerance": 0.1,
+      "samples": 16,
+      "resolutionScale": 0.5
+    },
+    "ground": {
+      "floorGroundedTolerance": 0.002,
+      "floorFloatTolerance": 0.5,
+      "coneFootprintFactor": 0.9,
+      "coneMinDegrees": 12.0,
+      "coneMaxDegrees": 32.0,
+      "samplesFull": 64,
+      "samplesCoarse": 48,
+      "samplesPhase": 0.37,
+      "samplesGoldenAngle": 2.39996,
+      "cutBelowFloor": 0.0001,
+      "area": {
+        "resolution": 512,
+        "margin": 0.3,
+        "maxHalf": 6.0,
+        "blurFactor": 0.6,
+        "blurMin": 0.003,
+        "blurMax": 0.012,
+        "liftFactor": 1.5,
+        "liftFloor": 0.25
+      },
+      "contact": {
+        "resolutionFull": 512,
+        "resolutionCoarse": 256,
+        "side": 3.6,
+        "nearOffset": 0.004,
+        "range": 0.064,
+        "blurFull": 0.012,
+        "blurCoarse": 0.015,
+        "fadeLift": 0.06
+      },
+      "kernel": [
+        0.051,
+        0.0918,
+        0.12245,
+        0.1531,
+        0.1633
+      ],
+      "edgeFade": 0.85,
+      "elevationFade": 4.0,
+      "grazingFadeShadow": [
+        0.03,
+        0.2
+      ],
+      "grazingFadeLight": [
+        0.08,
+        0.5
+      ],
+      "occlusionStrength": 0.3,
+      "occlusionFalloff": 0.05,
+      "occlusionUpward": 0.45,
+      "light": {
+        "color": "#1b2230",
+        "areaOpacity": 0.5,
+        "areaGamma": 1.0,
+        "contactOpacity": 0.55
+      },
+      "dark": {
+        "color": "#000000",
+        "areaOpacity": 0.9,
+        "areaGamma": 0.75,
+        "contactOpacity": 0.95,
+        "floorLight": {
+          "color": "#e6eaf5",
+          "opacity": 0.12,
+          "falloff": 1.8,
+          "minFalloff": 0.3,
+          "extent": 3.3
+        }
+      }
+    },
+    "emission": {
+      "maxLights": 4
+    },
+    "presentations": {
+      "lightsOn": {
+        "floorPool": {
+          "exposure": 0.25,
+          "strength": {
+            "light": 0.12,
+            "dark": 0.35
+          },
+          "extent": 1.2
+        }
+      }
+    }
+  },
+  "implementation": {
+    "implemented": [
+      "profile literals (profile.rs)",
+      "softbox card resolution and analytic radiance (environment.rs, CPU + WGSL)",
+      "softbox diffuse irradiance as SH l<=4 (CPU projection, WGSL evaluation)",
+      "split-sum GGX specular against the analytic softbox (16-sample GGX importance sampling, Karis env BRDF fit)",
+      "camera-relative headlamp, ambient fill, theme intensity scale and ambient boost",
+      "Neutral tone mapping and exposure (CPU + WGSL)",
+      "sRGB target vs linear target encoding",
+      "backdrop gradient stops and 1/255 dither in display space (WGSL + egui fallback)",
+      "scheme edge tint, stage fit margin and initial rotation",
+      "per-face material table: kernel colormap (sRGB -> linear) through PreviewMesh.face_materials, per-vertex base colour/roughness/metalness in the wgpu pipeline, Tau face-table defaults (0.7 linear grey, roughness 0.5, metalness 0.0) for unauthored faces",
+      "ground frame, light samples, key shears, atlas fit, elevation fade, key studio share, occlusion factor, blur kernel and composite alpha hand-off (ground.rs, checked against Tau ground-golden.fixture.json)",
+      "ground shadow bake (instanced per-sample area projection with depth layers, separable 9-tap blur, contact seam) and key-light height atlas as wgpu off-screen passes (ground_bake.wgsl, ground_blur.wgsl)",
+      "ground composite floor quad over the backdrop (dark-scheme floor-light halo, area shadow, contact seam, display-sRGB mixing and linear alpha hand-off, grazing and elevation fades)",
+      "world-fixed key light on solids with 12-sample height-atlas visibility and penumbra taps, studio share transfer (headlamp/environment), ground occlusion on indirect light",
+      "emission/presentation floor-pool constants recorded (floor_pool::*, MAX_EMITTER_LIGHTS)",
+      "half-resolution GTAO with XeGTAO smooth distance falloff, 5x5 magic-square rotation noise, 3 directions x 6 steps, on the viewer's forward depth and view-space octahedral normals (post.wgsl, CPU reference in ao.rs)",
+      "half-resolution joint-bilateral AO denoise (13-tap stencil) and depth/normal-guided full-resolution AO upsample with grazing fade (post.wgsl)",
+      "AO composite modes (combined / ao / no-ao), composite stage (scene radiance vs display), radius resolution (model / viewport / CSS px), intensity exponent and distance falloff (ao.rs, PostGlobals)",
+      "Khronos PBR Neutral tone mapping and page-backdrop restore in the composite pass (background keeps the published gradient; depth-less ground shading survives as an offset)",
+      "viewport FXAA (6-step search, Rec.709 luminance, 0.75 subpixel quality, linear tone-mapped input) with an `antialias: false` path (post.wgsl, CPU reference in fxaa.rs)",
+      "infinite viewport grid: decade sizing, Pristine Grid minor/major lines, phases, radial proxy fade, theme/contrast tint, sRGB-over-page blend (grid.rs, post.wgsl vs_grid/fs_grid)",
+      "1 CSS px screen-space expanded characteristic edges with antialiased coverage; base edges first, selected component edges last in Tau yellow 0xffd54a (lib.rs build_edge_vertices, post.wgsl vs_edge/fs_edge)",
+      "offscreen scene MRT (Rgba16Float linear colour + Rgba8Unorm octahedral view normal + Depth32Float) -> GTAO -> denoise -> composite -> FXAA -> overlay -> present blit (gpu.rs, post.wgsl)",
+      "edgeSelectedColor 0xffd54a and FXAA/AO-denoise literals recorded in profile.rs (ao_denoise::*, fxaa::*, EDGE_SELECTED_COLOR)",
+      "Tau camera domain port (camera.rs): fov validation (0 orthographic, default 60, max 179), vertical span/distance conversions, orthographic frustum/camera distance, clip planes for camera bounds (diagonal margin, near floor), frameCameraBounds (ortho aspect fit, perspective per-corner fit with perspectiveZoom), resolveCameraFrame, resolveCameraUp",
+      "unified perspective/orthographic projection coefficients shared by cad.wgsl, post.wgsl, ao.rs and CPU picking: projection = [scale_x, scale_y, depth_constant, 1/distance], depth = [depth_scale, near, far, 0], w = 1 - q.z*projection.w, forward depth d = depth_constant - depth_scale*q.z/w; Globals.depth and PostGlobals.depth added (PostGlobals.depth.w = grid visibility flag)",
+      "GPU buffer chunking: GpuChunks (65,536 solid vertices / 16,384 edge corners per chunk, power-of-two capacity capped by max_buffer_size) with per-chunk draws for scene, edge overlay and area/contact/key bakes",
+      "async mesh/stream cache (mesh.rs): mesh fingerprint and state key, synchronous first build, worker-thread rebuilds on hidden/selection/edge state changes keeping the previous streams until the matching result arrives"
+    ],
+    "pending": [
+      "screenshot regression against Tau Windows captures; no pixel comparison has been made (pass tolerances unmeasured)",
+      "PMREM-equivalent prefiltering: Tessera evaluates the analytic softbox directly (16 specular samples with a per-pixel rotation) instead of baking and filtering an equirectangular map",
+      "authored per-face roughness/metalness (cadrum colormap carries colour only)",
+      "emission/transmission inputs to post-processing (emitted share lifts AO, bloom/glow) — no emission MRT in Tessera yet",
+      "matcap mode, section clip, emphasis hover channel (only selected edges are tinted; hover highlight not wired)",
+      "perspective camera parameters (fov/near/far) and GPU buffer chunking/instancing/async meshing",
+      "post-processing settings UI and persistence (ViewerState.post defaults match Tau; no panel yet)",
+      "high-contrast overlay preference is a PostSettings flag (default off); no UI toggle yet",
+      "emissive 'lights on' floor light pool (no emitter lights in Tessera models yet); ground caster simplification for dense meshes; Tau tier selection uses pointer type (Tessera: discrete GPU -> full, otherwise coarse)"
+    ]
+  }
+}
